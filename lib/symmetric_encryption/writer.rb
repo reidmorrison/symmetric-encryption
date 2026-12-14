@@ -122,7 +122,9 @@ module SymmetricEncryption
     #     Encrypt this stream with a different cipher to the configured one, for example
     #     `aes-256-gcm` for a file when the configured cipher is `aes-256-cbc`. The name is
     #     written into the header. Only permitted when `random_iv` is true, since the iv of the
-    #     configured cipher is not necessarily a valid iv for this one.
+    #     configured cipher is not necessarily a valid iv for this one. When the configured cipher
+    #     is authenticated, only that cipher's own name is permitted, since its data must always be
+    #     encrypted with that cipher. See `Cipher#permitted_cipher_name`.
     #     Default: the cipher_name of the cipher named by `version`.
     #
     #   header: [true|false]
@@ -169,8 +171,8 @@ module SymmetricEncryption
 
       @size          = 0
       @closed        = false
+      verify_cipher_name!(cipher, cipher_name)
       @authenticated = ::OpenSSL::Cipher.new(cipher_name || cipher.cipher_name).authenticated?
-      verify_authenticated_cipher_name!(cipher, cipher_name)
       if @authenticated
         initialize_authenticated(
           cipher, cipher_name: cipher_name, compress: compress, random_key: random_key,
@@ -285,17 +287,13 @@ module SymmetricEncryption
 
     private
 
-    # Refuses an unauthenticated `cipher_name` under an authenticated cipher, since `Reader` would
-    # refuse the stream it wrote: data under an authenticated cipher has to be verified when it is
-    # read, see `Cipher#cipher_name_for`.
-    def verify_authenticated_cipher_name!(cipher, cipher_name)
-      return if @authenticated || !cipher.authenticated?
-
-      raise(
-        ArgumentError,
-        "Cipher version #{cipher.version} is the authenticated cipher #{cipher.cipher_name.inspect}, so the stream " \
-        "has to be encrypted with an authenticated cipher too, and #{cipher_name.inspect} is not one."
-      )
+    # Asks the cipher named by `version` whether data under it may be encrypted with `cipher_name`,
+    # see `Cipher#permitted_cipher_name`. A name it refuses is a mistake in the arguments, so it is
+    # raised as one.
+    def verify_cipher_name!(cipher, cipher_name)
+      cipher.permitted_cipher_name(cipher_name)
+    rescue SymmetricEncryption::CipherError => e
+      raise(ArgumentError, e.message)
     end
 
     # Prepares to write with an authenticated cipher, such as `aes-256-gcm`.
