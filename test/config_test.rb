@@ -24,6 +24,16 @@ module SymmetricEncryption
         SymmetricEncryption::Config.send(:migrate_old_formats!, config)
       end
 
+      describe "#inspect" do
+        it "leaves out the keys it read" do
+          config = SymmetricEncryption::Config.new(file_name: the_config_file_name, env: "test")
+          config.config
+
+          refute_includes config.inspect, "6BCDEF1234567890ABCDEF1234567890"
+          assert_includes config.inspect, "@env=\"test\""
+        end
+      end
+
       describe ".read_file" do
         it "reads every environment with symbolized keys" do
           config = SymmetricEncryption::Config.read_file(the_config_file_name)

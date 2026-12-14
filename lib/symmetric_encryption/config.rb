@@ -85,6 +85,12 @@ module SymmetricEncryption
         end
     end
 
+    # Returns [String] a description of this configuration that leaves out what it read from the
+    # file, which can hold keys in plain text.
+    def inspect
+      "#<#{self.class}:0x#{__id__.to_s(16)} @file_name=#{file_name.inspect} @env=#{env.inspect}>"
+    end
+
     # Returns [Array(SymmetricEncryption::Cipher)] ciphers specified in the configuration file.
     def ciphers
       @ciphers ||= config[:ciphers].collect { |cipher_config| Cipher.from_config(**cipher_config) }.tap do |ciphers|

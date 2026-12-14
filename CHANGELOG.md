@@ -550,9 +550,11 @@ This project adheres to [Semantic Versioning](http://semver.org/).
 - Keys and decrypted data no longer show up in `inspect`, and so in console sessions, exceptions
   and log lines that describe an object. `SymmetricEncryption::Key` showed its key, a parsed
   `SymmetricEncryption::Header` the decrypted key of the data, `SymmetricEncryption::Reader` the
-  decrypted data it had not handed out yet, and `SymmetricEncryption::Writer` the data and the key
-  of the stream it was encrypting. Each now describes itself the way `SymmetricEncryption::Cipher`
-  always has, with `[FILTERED]` in place of the key.
+  decrypted data it had not handed out yet, and `SymmetricEncryption::Config` everything it read
+  from `symmetric-encryption.yml`, including any key held there in plain text. Each now names only
+  what it may show, the way `SymmetricEncryption::Cipher` always has: `Key` and `Header` show
+  `[FILTERED]` in place of the key, and `Reader` and `Config` leave out what they read. So does
+  `SymmetricEncryption::Writer`, which holds the data and the key of an authenticated stream.
 - A decrypted value that cannot be converted to the `type:` asked for, such as `:integer` or
   `:json`, raises the same `Coercible::UnsupportedCoercion` or `JSON::ParserError` as before, but
   its message no longer quotes the decrypted value, and the original error, which did, is no longer
