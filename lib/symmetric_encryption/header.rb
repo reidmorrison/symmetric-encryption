@@ -66,6 +66,20 @@ module SymmetricEncryption
       buffer.byteslice(0, MAGIC_HEADER_SIZE)&.b == MAGIC_HEADER
     end
 
+    # Returns [SymmetricEncryption::Cipher] the cipher that the version in the header at the start
+    # of the buffer names, or nil when the buffer does not start with a header, by the same test
+    # as `#parse`.
+    #
+    # Reads no further than the version, for a caller that only has to choose the cipher that
+    # decrypts the buffer: that cipher parses the whole header itself, see Cipher#binary_decrypt.
+    #
+    # Raises when no cipher has that version, as `#parse` does.
+    def self.cipher_for(buffer)
+      return if buffer.nil? || (buffer.bytesize <= MAGIC_HEADER_SIZE + 2) || !present?(buffer)
+
+      SymmetricEncryption.cipher(buffer.getbyte(MAGIC_HEADER_SIZE))
+    end
+
     # Returns a magic header for this cipher instance that can be placed at
     # the beginning of a file or stream to indicate how the data was encrypted
     #
@@ -228,7 +242,8 @@ module SymmetricEncryption
     # Marginally over the ABC limit, and deliberately left alone: this walks the on-disk header
     # format field by field, and splitting it up would obscure the byte order it depends on.
     def parse(buffer, offset = 0) # rubocop:disable Metrics/AbcSize
-      return 0 if buffer.nil? || (buffer == "") || (buffer.length <= MAGIC_HEADER_SIZE + 2)
+      # In bytes, as every offset below is, whatever the encoding of the buffer.
+      return 0 if buffer.nil? || (buffer == "") || (buffer.bytesize <= MAGIC_HEADER_SIZE + 2)
 
       start_offset = offset
 

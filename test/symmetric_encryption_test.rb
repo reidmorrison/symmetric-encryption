@@ -145,6 +145,30 @@ class SymmetricEncryptionTest < Minitest::Test
       it "decrypt string without a header using an old cipher" do
         assert_equal @social_security_number, SymmetricEncryption.decrypt(@encrypted_0_ssn)
       end
+
+      # With `encoding: :none` the encrypted value arrives in whatever encoding it was read with,
+      # such as UTF-8 from a database column.
+      it "is handed binary data" do
+        encodings = []
+        none      = SymmetricEncryption::Cipher.new(
+          key: "1234567890ABCDEF1234567890ABCDEF", iv: "1234567890ABCDEF", cipher_name: "aes-256-cbc",
+          encoding: :none, always_add_header: false, version: 9
+        )
+        SymmetricEncryption.select_cipher do |_encoded_str, decoded_str|
+          encodings << decoded_str.encoding
+          none
+        end
+        original = SymmetricEncryption.cipher
+        SymmetricEncryption.cipher = none
+        begin
+          encrypted = none.encrypt(@social_security_number).dup.force_encoding(Encoding::UTF_8)
+
+          assert_equal @social_security_number, SymmetricEncryption.decrypt(encrypted)
+          assert_equal [Encoding::BINARY], encodings
+        ensure
+          SymmetricEncryption.cipher = original
+        end
+      end
     end
 
     describe "without select_cipher" do
