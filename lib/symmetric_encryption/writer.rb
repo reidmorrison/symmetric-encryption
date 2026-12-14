@@ -170,6 +170,7 @@ module SymmetricEncryption
       @size          = 0
       @closed        = false
       @authenticated = ::OpenSSL::Cipher.new(cipher_name || cipher.cipher_name).authenticated?
+      verify_authenticated_cipher_name!(cipher, cipher_name)
       if @authenticated
         initialize_authenticated(
           cipher, cipher_name: cipher_name, compress: compress, random_key: random_key,
@@ -283,6 +284,19 @@ module SymmetricEncryption
     attr_reader :size
 
     private
+
+    # Refuses an unauthenticated `cipher_name` under an authenticated cipher, since `Reader` would
+    # refuse the stream it wrote: data under an authenticated cipher has to be verified when it is
+    # read, see `Cipher#cipher_name_for`.
+    def verify_authenticated_cipher_name!(cipher, cipher_name)
+      return if @authenticated || !cipher.authenticated?
+
+      raise(
+        ArgumentError,
+        "Cipher version #{cipher.version} is the authenticated cipher #{cipher.cipher_name.inspect}, so the stream " \
+        "has to be encrypted with an authenticated cipher too, and #{cipher_name.inspect} is not one."
+      )
+    end
 
     # Prepares to write with an authenticated cipher, such as `aes-256-gcm`.
     #

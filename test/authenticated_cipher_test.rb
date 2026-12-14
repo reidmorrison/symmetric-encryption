@@ -184,6 +184,68 @@ class AuthenticatedCipherTest < Minitest::Test
 
         assert_includes error.message, "not an authenticated cipher"
       end
+
+      # `aes-256-gcm` encrypts with `aes-256-ctr` under the hood, starting from the iv followed by a
+      # counter of 2. Naming that cipher and that iv in the header, without an auth tag, would
+      # decrypt the value with no check at all, so flipping bits in the encrypted data would flip
+      # the same bits in what comes out.
+      it "refuses a value rewritten to name the unauthenticated cipher underneath it" do
+        header    = SymmetricEncryption::Header.new
+        offset    = header.parse(binary_value)
+        encrypted = binary_value[offset..].bytes
+        encrypted[0] ^= "H".ord ^ "J".ord
+        forged = SymmetricEncryption::Header.new(
+          version: the_cipher.version, iv: header.iv + [2].pack("N"), cipher_name: "aes-256-ctr"
+        )
+
+        error = assert_raises SymmetricEncryption::CipherError do
+          the_cipher.binary_decrypt(forged.to_s + encrypted.pack("C*"))
+        end
+
+        assert_includes error.message, "not an authenticated cipher"
+      end
+
+      it "refuses a value through the module level api" do
+        header = SymmetricEncryption::Header.new
+        offset = header.parse(binary_value)
+        forged = SymmetricEncryption::Header.new(
+          version: the_cipher.version, iv: header.iv + [2].pack("N"), cipher_name: "aes-256-ctr"
+        )
+
+        assert_raises SymmetricEncryption::CipherError do
+          SymmetricEncryption.decrypt(the_cipher.encode(forged.to_s + binary_value[offset..]))
+        end
+      end
+
+      it "refuses a value whose header names a cipher that does not exist" do
+        header = SymmetricEncryption::Header.new
+        offset = header.parse(binary_value)
+        forged = SymmetricEncryption::Header.new(
+          version: the_cipher.version, iv: header.iv, cipher_name: "not-a-cipher", auth_tag: header.auth_tag
+        )
+
+        error = assert_raises SymmetricEncryption::CipherError do
+          the_cipher.binary_decrypt(forged.to_s + binary_value[offset..])
+        end
+
+        assert_includes error.message, "not-a-cipher"
+      end
+
+      # Still verified, since the named cipher is authenticated, and its auth tag covers the name.
+      it "reads a value whose header names another authenticated cipher" do
+        iv     = OpenSSL::Random.random_bytes(12)
+        header = SymmetricEncryption::Header.new(
+          version: the_cipher.version, iv: iv, cipher_name: "chacha20-poly1305", authenticated: true
+        )
+        openssl           = OpenSSL::Cipher.new("chacha20-poly1305").encrypt
+        openssl.key       = the_cipher.send(:key)
+        openssl.iv        = iv
+        openssl.auth_data = header.auth_data
+        encrypted         = openssl.update(clear_value) + openssl.final
+        header.auth_tag   = openssl.auth_tag(16)
+
+        assert_equal clear_value, the_cipher.binary_decrypt(header.to_s + encrypted)
+      end
     end
 
     # A stream is authenticated a chunk at a time once there is more than one chunk of data, so
@@ -204,15 +266,16 @@ class AuthenticatedCipherTest < Minitest::Test
       end
 
       it "refuses a stream that has no auth tag" do
-        SymmetricEncryption::Writer.open(the_file_name, cipher_name: "aes-256-cbc") do |file|
+        SymmetricEncryption::Writer.open(the_file_name, version: the_previous_cipher.version) do |file|
           file.write(clear_value)
         end
-        # Rewrite the header so that it names the authenticated cipher for the data itself.
+        # Rewrite the header so that it claims the authenticated cipher's version, and names the
+        # authenticated cipher for the data itself, but carries no auth tag.
         header = SymmetricEncryption::Header.new
         buffer = File.binread(the_file_name)
         offset = header.parse(buffer)
         forged = SymmetricEncryption::Header.new(
-          version: header.version, iv: header.iv, key: header.key, cipher_name: "aes-256-gcm"
+          version: the_cipher.version, iv: header.iv, key: header.key, cipher_name: "aes-256-gcm"
         )
         File.binwrite(the_file_name, forged.to_s + buffer[offset..])
 
@@ -223,18 +286,57 @@ class AuthenticatedCipherTest < Minitest::Test
         assert_includes error.message, "no auth tag"
       end
 
-      # The random key generated for the file is encrypted with the global cipher, so an
-      # authenticated global cipher still protects the file's key.
-      it "encrypts the file key with the authenticated cipher" do
-        SymmetricEncryption::Writer.open(the_file_name, cipher_name: "aes-256-cbc") do |file|
-          file.write(clear_value)
+      # Data under an authenticated cipher is always verified when it is read, so the reader would
+      # refuse what an unauthenticated cipher_name wrote.
+      it "refuses an unauthenticated cipher_name" do
+        error = assert_raises ArgumentError do
+          SymmetricEncryption::Writer.open(the_file_name, cipher_name: "aes-256-cbc") { |file| file.write(clear_value) }
         end
 
-        header = SymmetricEncryption::Header.new
-        header.parse(File.binread(the_file_name))
+        assert_includes error.message, "authenticated cipher"
+      end
 
-        assert_equal the_cipher.version, header.version
-        assert_equal clear_value, SymmetricEncryption::Reader.open(the_file_name, &:read)
+      # `aes-256-gcm` encrypts with `aes-256-ctr` under the hood, so a header rewritten to name that
+      # cipher, without an auth tag, would have the stream decrypted with no check at all.
+      describe "rewritten to name the unauthenticated cipher underneath it" do
+        def forge(stream_header, encrypted_data, iv: stream_header.iv)
+          forged = SymmetricEncryption::Header.new(
+            version: stream_header.version, iv: iv, key: stream_header.key, cipher_name: "aes-256-ctr"
+          )
+          File.binwrite(the_file_name, forged.to_s + encrypted_data)
+        end
+
+        it "refuses a stream with its auth tag in the header" do
+          SymmetricEncryption::Writer.open(the_file_name) { |file| file.write(clear_value) }
+          header = SymmetricEncryption::Header.new
+          buffer = File.binread(the_file_name)
+          offset = header.parse(buffer)
+          forge(header, buffer[offset..], iv: header.iv + [2].pack("N"))
+
+          error = assert_raises SymmetricEncryption::CipherError do
+            SymmetricEncryption::Reader.open(the_file_name, &:read)
+          end
+
+          assert_includes error.message, "not an authenticated cipher"
+        end
+
+        it "refuses a chunked stream" do
+          data = "x" * 5_000
+          SymmetricEncryption::Writer.open(the_file_name, chunk_size: 1024, compress: false) { |file| file.write(data) }
+          header = SymmetricEncryption::Header.new
+          buffer = File.binread(the_file_name)
+          offset = header.parse(buffer)
+
+          assert_predicate header, :chunked?
+
+          forge(header, buffer[offset..])
+
+          error = assert_raises SymmetricEncryption::CipherError do
+            SymmetricEncryption::Reader.open(the_file_name, &:read)
+          end
+
+          assert_includes error.message, "not an authenticated cipher"
+        end
       end
     end
 
