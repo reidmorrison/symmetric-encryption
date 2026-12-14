@@ -173,11 +173,14 @@ This project adheres to [Semantic Versioning](http://semver.org/).
     version that ignored it would return the wrong value without any error. No earlier version has
     ever set those flags.
   - `random_iv: false` still returns the same encrypted value for the same input, so an attribute
-    can still be queried. The initialization vector is derived from the value being encrypted, and
-    from whether it is compressed, rather than taken from the configuration, because re-using one
-    initialization vector across different inputs would expose the data and make the auth tag
-    forgeable. It is an HMAC keyed with a key derived from the cipher's key for this purpose alone.
-    A configured `iv:` is therefore ignored by an authenticated cipher.
+    can still be queried. The initialization vector is derived from the bytes being encrypted, which
+    for a compressed value are its compressed bytes, and from whether it is compressed, rather than
+    taken from the configuration, because re-using one initialization vector across different
+    inputs would expose the data and make the auth tag forgeable. It is an HMAC keyed with a key
+    derived from the cipher's key for this purpose alone. A configured `iv:` is therefore ignored by
+    an authenticated cipher. As with `aes-256-cbc`, a compressed value only encrypts to the same
+    output while zlib compresses it to the same bytes: a host whose zlib differs, such as zlib-ng,
+    or the same host after its zlib changes, cannot look up compressed values stored before.
   - Files and streams are authenticated a chunk at a time, so that they are verified as they are
     read rather than only once all of the data has been read. See below.
 
