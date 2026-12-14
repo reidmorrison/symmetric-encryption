@@ -113,8 +113,34 @@ class AuthenticatedCipherTest < Minitest::Test
         refute_equal headers.first, headers.last
       end
 
+      # Compressing changes what is encrypted, so the same iv for both would encrypt two different
+      # inputs under one iv, exposing the data and the key the auth tag is computed with.
+      it "uses a different iv for the same input compressed" do
+        ivs = [true, false].collect do |compress|
+          header = SymmetricEncryption::Header.new
+          header.parse(the_cipher.binary_encrypt(clear_value, random_iv: false, compress: compress))
+          header.iv
+        end
+
+        refute_equal ivs.first, ivs.last
+      end
+
       it "round trips" do
         assert_equal clear_value, the_cipher.decrypt(the_cipher.encrypt(clear_value, random_iv: false))
+      end
+
+      it "round trips compressed" do
+        assert_equal clear_value,
+                     the_cipher.decrypt(the_cipher.encrypt(clear_value, random_iv: false, compress: true))
+      end
+
+      # Queries match against these encrypted values, so they can never change once released: a
+      # change to how the iv is derived would stop every lookup on data already stored.
+      it "returns the value it has always returned" do
+        assert_equal "QEVuQwJIDADJdb0kml0Bddel72kQAKnekh+iRyVDtr+va5Na6h2Zo2C0/TirnbXlRw==",
+                     the_cipher.encrypt(clear_value, random_iv: false)
+        assert_equal "QEVuQwLIDADurQ4Cqc3SF47v/9oQADB1SBEChlDGxjIzI0UHcl19YpOA3u/ZysXdZy5hXxuEMwVc",
+                     the_cipher.encrypt(clear_value, random_iv: false, compress: true)
       end
 
       it "does not use the configured iv" do

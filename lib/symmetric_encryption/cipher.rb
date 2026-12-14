@@ -466,7 +466,8 @@ module SymmetricEncryption
       openssl_cipher = ::OpenSSL::Cipher.new(cipher_name)
       openssl_cipher.encrypt
       openssl_cipher.key = @key
-      header.iv          = openssl_cipher.iv = random_iv ? openssl_cipher.random_iv : deterministic_iv(string)
+      iv                 = random_iv ? openssl_cipher.random_iv : deterministic_iv(string, compress: compress)
+      header.iv          = openssl_cipher.iv = iv
 
       # Covers the header, so that the version, the flags, the iv and the cipher name cannot be
       # changed without the auth tag check failing when the value is decrypted.
@@ -485,11 +486,22 @@ module SymmetricEncryption
     # Re-using one iv across _different_ values would be far worse for an authenticated cipher
     # than it is for `aes-256-cbc`: it exposes the encrypted data and makes the auth tag
     # forgeable. Deriving the iv from the value means a repeated iv only ever accompanies
-    # repeated data, which is what was asked for. Active Record encryption derives the iv the
-    # same way for its deterministic attributes.
-    def deterministic_iv(string)
-      ::OpenSSL::HMAC.digest("SHA256", @key, string)[0, @iv_length]
+    # repeated data, which is what was asked for.
+    #
+    # What is encrypted is the value compressed or not, so the iv has to differ between the two:
+    # the same value encrypted once compressed and once not would otherwise encrypt two different
+    # inputs under the same iv. The HMAC key is derived from the cipher's key for this purpose
+    # alone, rather than being the encryption key itself.
+    #
+    # This decides the encrypted value of every attribute that is encrypted without a random iv,
+    # which is what queries match against, so it can never change once released.
+    def deterministic_iv(string, compress:)
+      iv_key = ::OpenSSL::HMAC.digest("SHA256", @key, DETERMINISTIC_IV_LABEL)
+      ::OpenSSL::HMAC.digest("SHA256", iv_key, (compress ? "\x01" : "\x00").b + string.b)[0, @iv_length]
     end
+
+    DETERMINISTIC_IV_LABEL = "SymmetricEncryption deterministic iv".b.freeze
+    private_constant :DETERMINISTIC_IV_LABEL
 
     # Rejects a value whose header does not agree with the cipher about whether it is
     # authenticated. Without this an attacker could strip the auth tag, or name an
