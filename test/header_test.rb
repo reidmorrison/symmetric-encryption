@@ -66,6 +66,20 @@ class CipherTest < Minitest::Test
       end
     end
 
+    describe "#inspect" do
+      it "does not include the key" do
+        header = SymmetricEncryption::Header.new(key: "1234567890ABCDEF1234567890ABCDEF", iv: "ABCDEF1234567890")
+
+        refute_includes header.inspect, "1234567890ABCDEF1234567890ABCDEF"
+        assert_includes header.inspect, '@key="[FILTERED]"'
+        assert_includes header.inspect, "ABCDEF1234567890"
+      end
+
+      it "shows when there is no key" do
+        assert_includes SymmetricEncryption::Header.new.inspect, "@key=nil"
+      end
+    end
+
     describe ".cipher_for" do
       it "returns the cipher that the version in the header names" do
         secondary = SymmetricEncryption.secondary_ciphers.first

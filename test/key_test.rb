@@ -26,6 +26,14 @@ class KeyTest < Minitest::Test
       "cR\x9C,\x91\xA4{\b`\x9Fls\xA4\f\xD1\xBF".b
     end
 
+    describe "#inspect" do
+      it "does not include the key" do
+        refute_includes key.inspect, stored_key
+        assert_includes key.inspect, "[FILTERED]"
+        assert_includes key.inspect, "aes-256-cbc"
+      end
+    end
+
     describe "encrypt" do
       it "empty string" do
         assert_equal "", key.encrypt("")

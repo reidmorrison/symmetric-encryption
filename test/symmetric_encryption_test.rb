@@ -314,6 +314,29 @@ class SymmetricEncryptionTest < Minitest::Test
       end
     end
 
+    # An error message ends up in logs and error trackers, so it must not quote decrypted data.
+    describe "a decrypted value that cannot be converted" do
+      it "leaves the value out of a coercion error" do
+        encrypted = SymmetricEncryption.encrypt("ssn 123-45-6789")
+        error     = assert_raises(Coercible::UnsupportedCoercion) do
+          SymmetricEncryption.decrypt(encrypted, type: :integer)
+        end
+
+        refute_includes error.message, "123-45-6789"
+        assert_nil error.cause
+      end
+
+      it "leaves the value out of a json error" do
+        encrypted = SymmetricEncryption.encrypt("{ssn 123-45-6789")
+        error     = assert_raises(JSON::ParserError) do
+          SymmetricEncryption.decrypt(encrypted, type: :json)
+        end
+
+        refute_includes error.message, "ssn"
+        assert_nil error.cause
+      end
+    end
+
     describe ".decrypt" do
       it "uses the supplied version when there is no header" do
         cipher    = SymmetricEncryption.cipher(6)
