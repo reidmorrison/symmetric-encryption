@@ -182,7 +182,7 @@ class AuthenticatedCipherTest < Minitest::Test
           the_cipher.binary_decrypt(forged.to_s + binary_value[offset..])
         end
 
-        assert_includes error.message, "not an authenticated cipher"
+        assert_includes error.message, "can only be encrypted with that cipher"
       end
 
       # `aes-256-gcm` encrypts with `aes-256-ctr` under the hood, starting from the iv followed by a
@@ -202,7 +202,7 @@ class AuthenticatedCipherTest < Minitest::Test
           the_cipher.binary_decrypt(forged.to_s + encrypted.pack("C*"))
         end
 
-        assert_includes error.message, "not an authenticated cipher"
+        assert_includes error.message, "can only be encrypted with that cipher"
       end
 
       it "refuses a value through the module level api" do
@@ -217,7 +217,7 @@ class AuthenticatedCipherTest < Minitest::Test
         end
       end
 
-      it "refuses a value whose header names a cipher that does not exist" do
+      it "refuses a value whose header names a cipher that does not exist under an authenticated cipher" do
         header = SymmetricEncryption::Header.new
         offset = header.parse(binary_value)
         forged = SymmetricEncryption::Header.new(
@@ -231,8 +231,9 @@ class AuthenticatedCipherTest < Minitest::Test
         assert_includes error.message, "not-a-cipher"
       end
 
-      # Still verified, since the named cipher is authenticated, and its auth tag covers the name.
-      it "reads a value whose header names another authenticated cipher" do
+      # Even one that encrypted it correctly, with an auth tag covering the name: OpenSSL also calls
+      # ciphers authenticated that verify nothing outside TLS, such as `aes-256-cbc-hmac-sha256`.
+      it "refuses a value whose header names another authenticated cipher" do
         iv     = OpenSSL::Random.random_bytes(12)
         header = SymmetricEncryption::Header.new(
           version: the_cipher.version, iv: iv, cipher_name: "chacha20-poly1305", authenticated: true
@@ -244,7 +245,28 @@ class AuthenticatedCipherTest < Minitest::Test
         encrypted         = openssl.update(clear_value) + openssl.final
         header.auth_tag   = openssl.auth_tag(16)
 
-        assert_equal clear_value, the_cipher.binary_decrypt(header.to_s + encrypted)
+        error = assert_raises SymmetricEncryption::CipherError do
+          the_cipher.binary_decrypt(header.to_s + encrypted)
+        end
+
+        assert_includes error.message, "can only be encrypted with that cipher"
+      end
+
+      # Version 3 of the openssl gem raises a RuntimeError for an unknown cipher, and version 4 an
+      # OpenSSL::Cipher::CipherError, neither of which is the gem's own.
+      it "refuses a value whose header names a cipher that does not exist under an unauthenticated cipher" do
+        previous_value = the_previous_cipher.binary_encrypt(clear_value, random_iv: true)
+        header         = SymmetricEncryption::Header.new
+        offset         = header.parse(previous_value)
+        forged         = SymmetricEncryption::Header.new(
+          version: the_previous_cipher.version, iv: header.iv, cipher_name: "not-a-cipher"
+        )
+
+        error = assert_raises SymmetricEncryption::CipherError do
+          the_previous_cipher.binary_decrypt(forged.to_s + previous_value[offset..])
+        end
+
+        assert_includes error.message, "not-a-cipher"
       end
     end
 
@@ -293,7 +315,15 @@ class AuthenticatedCipherTest < Minitest::Test
           SymmetricEncryption::Writer.open(the_file_name, cipher_name: "aes-256-cbc") { |file| file.write(clear_value) }
         end
 
-        assert_includes error.message, "authenticated cipher"
+        assert_includes error.message, "can only be encrypted with that cipher"
+      end
+
+      it "refuses another authenticated cipher_name" do
+        error = assert_raises ArgumentError do
+          SymmetricEncryption::Writer.open(the_file_name, cipher_name: "chacha20-poly1305") { |file| file.write(clear_value) }
+        end
+
+        assert_includes error.message, "can only be encrypted with that cipher"
       end
 
       # `aes-256-gcm` encrypts with `aes-256-ctr` under the hood, so a header rewritten to name that
@@ -317,7 +347,7 @@ class AuthenticatedCipherTest < Minitest::Test
             SymmetricEncryption::Reader.open(the_file_name, &:read)
           end
 
-          assert_includes error.message, "not an authenticated cipher"
+          assert_includes error.message, "can only be encrypted with that cipher"
         end
 
         it "refuses a chunked stream" do
@@ -335,7 +365,7 @@ class AuthenticatedCipherTest < Minitest::Test
             SymmetricEncryption::Reader.open(the_file_name, &:read)
           end
 
-          assert_includes error.message, "not an authenticated cipher"
+          assert_includes error.message, "can only be encrypted with that cipher"
         end
       end
     end

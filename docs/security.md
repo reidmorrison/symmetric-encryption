@@ -53,19 +53,48 @@ SymmetricEncryption.decrypt(encrypted)
 ## What is protected
 
 The auth tag covers the encrypted data _and_ the header, so the version, the compression flag,
-the initialization vector and the cipher name cannot be changed either. Decrypting a value that
-has been tampered with anywhere raises `OpenSSL::Cipher::CipherError` instead of returning data:
+the initialization vector and the cipher name cannot be changed either, as long as every cipher
+configured is authenticated (see below). Decrypting a value that has been tampered with anywhere
+raises an error instead of returning data. That is
+`OpenSSL::Cipher::CipherError` when the auth tag check fails:
 
 ~~~ruby
 SymmetricEncryption.decrypt(tampered_value)
 # OpenSSL::Cipher::CipherError
 ~~~
 
+and `SymmetricEncryption::CipherError` when the header has been rewritten into one that is refused
+before the check is made, such as one with no auth tag, or one that names another cipher. Rescue
+both when tampered data is to be handled rather than reported.
+
+A header names a cipher of its own when the data was written with `SymmetricEncryption::Writer`
+and a `cipher_name:` of its own. Under an authenticated cipher, data can only be encrypted with
+that same cipher: a header naming any other is refused, since `aes-256-gcm` encrypts with
+`aes-256-ctr` underneath, and naming that would decrypt the data without any check. Under
+`aes-256-cbc`, a header may still name any cipher, so a stream written with
+`cipher_name: "aes-256-gcm"` detects changes to its data, but not a header rewritten to name an
+unauthenticated cipher. Configure the authenticated cipher itself, and no unauthenticated one
+beside it, for data that must always be verified.
+
 The auth tag is always the full 16 bytes. OpenSSL accepts a shorter one, and a truncated tag is
 not expensive to forge, so a value carrying a short tag is rejected rather than trusted.
 
 An authenticated cipher also refuses to decrypt a value that has no auth tag at all. Without
 that check, removing the tag would be enough to skip the check entirely.
+
+## While an unauthenticated cipher is still configured
+
+Every value says in its header which of the configured ciphers decrypts it, and that has to be
+read before any auth tag can be checked. So while an `aes-256-cbc` cipher is still configured,
+such as the secondary that reads the data encrypted before the switch, anyone who can write to a
+stored value can replace it with one that cipher decrypts without any check. They need no key to
+do it: flipping bits in the initialization vector of any `aes-256-cbc` value whose contents they
+know turns its first block into text of their choosing.
+
+Data is only always verified once no unauthenticated cipher is configured at all, primary or
+secondary. Re-encrypt the older data with the authenticated cipher, see
+[Key rotation](key_rotation.html), and then remove the `aes-256-cbc` cipher from the
+configuration.
 
 ## Encrypted values are always larger
 
