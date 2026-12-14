@@ -66,6 +66,48 @@ class CipherTest < Minitest::Test
       end
     end
 
+    describe ".cipher_for" do
+      it "returns the cipher that the version in the header names" do
+        secondary = SymmetricEncryption.secondary_ciphers.first
+        value     = secondary.binary_encrypt(clear_value, header: true)
+
+        assert_equal SymmetricEncryption.cipher, SymmetricEncryption::Header.cipher_for(binary_encrypted_value)
+        assert_equal secondary, SymmetricEncryption::Header.cipher_for(value)
+      end
+
+      it "returns nil without a header" do
+        assert_nil SymmetricEncryption::Header.cipher_for(clear_value)
+        assert_nil SymmetricEncryption::Header.cipher_for(nil)
+        assert_nil SymmetricEncryption::Header.cipher_for("")
+      end
+
+      # The same test as `#parse`, so that the two never disagree about whether there is a header.
+      it "returns nil when nothing follows the version and the flags" do
+        buffer = "#{SymmetricEncryption::Header::MAGIC_HEADER}#{SymmetricEncryption.cipher.version.chr}\x00".b
+
+        assert_nil SymmetricEncryption::Header.cipher_for(buffer)
+        assert_equal 0, SymmetricEncryption::Header.new.parse(buffer)
+      end
+
+      # Every offset in a header counts bytes, so `#parse` measures the buffer in bytes whatever its
+      # encoding, and this has to agree with it.
+      it "measures the buffer in bytes" do
+        version = SymmetricEncryption.cipher.version.chr
+        buffer  = "#{SymmetricEncryption::Header::MAGIC_HEADER}#{version}\xC3\xA9".b.force_encoding(Encoding::UTF_8)
+
+        assert_equal 6, buffer.length
+        assert_equal SymmetricEncryption.cipher, SymmetricEncryption::Header.cipher_for(buffer)
+      end
+
+      it "refuses a version that no cipher has" do
+        buffer = "#{SymmetricEncryption::Header::MAGIC_HEADER}\xFF\x00 and the rest".b
+
+        assert_raises SymmetricEncryption::CipherError do
+          SymmetricEncryption::Header.cipher_for(buffer)
+        end
+      end
+    end
+
     describe "#cipher" do
       it "returns the global cipher used to encrypt the value" do
         assert_equal SymmetricEncryption.cipher, header.cipher

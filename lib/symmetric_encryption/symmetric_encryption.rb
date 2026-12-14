@@ -245,13 +245,15 @@ module SymmetricEncryption
     return unless decoded
     return decoded if decoded.empty?
 
-    header    = Header.new
+    # Binary, since every offset in a header counts bytes, and since a `select_cipher` block has
+    # always been handed binary data. `encoding: :none` returns it in the encoding it came in.
+    decoded = decoded.b unless decoded.encoding == BINARY_ENCODING
     decrypted =
-      # Read without removing the header, since `binary_decrypt` parses it again from the start.
-      # Removing it first would have `binary_decrypt` parse the encrypted data that follows as if
-      # it were a header whenever that data happens to begin with the same 4 bytes.
-      if header.parse(decoded).positive?
-        header.cipher.binary_decrypt(decoded, header: header)
+      # Only the version is read here, to choose the cipher, which parses the whole header itself.
+      # Parsing and removing the header here would have `binary_decrypt` parse the encrypted data
+      # that follows as if it were a header whenever that data happens to begin with the same 4 bytes.
+      if (header_cipher = Header.cipher_for(decoded))
+        header_cipher.binary_decrypt(decoded)
       else
         c =
           if version
