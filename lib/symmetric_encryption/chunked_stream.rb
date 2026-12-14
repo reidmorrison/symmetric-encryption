@@ -137,11 +137,14 @@ module SymmetricEncryption
     # otherwise be on every reader.
     class Buffer
       def initialize(stream, ios, buffer_size:)
-        @stream       = stream
-        @ios          = ios
-        @buffer_size  = [buffer_size, stream.frame_size].max
-        @buffer       = "".b
-        @chunk_number = 0
+        @stream        = stream
+        @ios           = ios
+        @buffer_size   = [buffer_size, stream.frame_size].max
+        @buffer        = "".b
+        @chunk_number  = 0
+        # Whether the chunk encrypted as the last one has been verified. Until it has, running out
+        # of data means the stream was cut short rather than that it has ended.
+        @last_verified = false
       end
 
       # Adds bytes that have already been read out of the stream, after the header.
@@ -159,16 +162,20 @@ module SymmetricEncryption
       #
       # Whether a chunk is the last one is part of what it is authenticated against, so this
       # always reads one byte further than the chunk it is about to decrypt.
+      #
+      # Raises SymmetricEncryption::CipherError when the data runs out before the chunk that was
+      # encrypted as the last one has been verified, such as a stream cut down to its header.
       def next_chunk
         frame_size = @stream.frame_size
         @buffer << @ios.read(@buffer_size, @read_buffer ||= "".b).to_s while (@buffer.bytesize <= frame_size) && !@ios.eof?
-        return if @buffer.empty?
+        return verify_ended! if @buffer.empty?
 
         last  = @buffer.bytesize <= frame_size
         frame = @buffer.slice!(0, last ? @buffer.bytesize : frame_size)
 
         decrypted      = @stream.decrypt(@chunk_number, frame, last: last)
         @chunk_number += 1
+        @last_verified = last
         decrypted
       end
 
@@ -181,33 +188,62 @@ module SymmetricEncryption
       # than against the chunks before it, so the chunk holding an offset can be read without
       # reading anything else. That is only true of a chunked stream: an unchunked one is a
       # single cipher text that has to be decrypted from the beginning.
+      #
+      # An offset at or beyond the last chunk leaves nothing to read, so the last chunk is
+      # verified here instead: otherwise a stream cut short would read as having ended early.
       def seek(offset)
         chunk_number, within = offset.divmod(@stream.chunk_size)
 
+        @last_verified = chunk_number >= frame_count
+        last_chunk if @last_verified
         @ios.seek(@stream.header_size + (chunk_number * @stream.frame_size))
         @buffer.clear
         @chunk_number = chunk_number
         within
       end
 
-      # Returns [Integer] the number of plain text bytes in the stream, without decrypting any
-      # of it. Named for what it measures, since `empty?` above is about the read ahead buffer
+      # Returns [Integer] the number of plain text bytes in the stream, decrypting only its last
+      # chunk. Named for what it measures, since `empty?` above is about the read ahead buffer
       # rather than the stream.
       #
       # Every chunk holds `chunk_size` plain text bytes except the last, so the size follows from
-      # the size of the encrypted stream. That size is not itself authenticated, but a change to
-      # it is: truncating the stream leaves a chunk that was written as a middle chunk at the
-      # end, and it fails its auth tag check as soon as it is read.
+      # the size of the encrypted stream. That size is not authenticated, so the last chunk is
+      # decrypted as the last one to confirm it: a stream cut short at a chunk boundary leaves a
+      # chunk that was encrypted as a middle chunk at the end, which fails its auth tag check.
       def plain_text_size
+        ((frame_count - 1) * @stream.chunk_size) + last_chunk.bytesize
+      end
+
+      private
+
+      # Returns [Integer] how many chunks the encrypted stream holds, going by its size alone.
+      def frame_count
         data = @ios.size - @stream.header_size
-        return 0 if data <= 0
+        data.positive? ? ((data + @stream.frame_size - 1) / @stream.frame_size) : 0
+      end
 
-        chunks, remainder = data.divmod(@stream.frame_size)
-        size              = chunks * @stream.chunk_size
-        return size if remainder.zero?
+      # Returns [String] the last chunk, decrypted and verified as the last one.
+      #
+      # Leaves the stream where it was.
+      def last_chunk
+        count = frame_count
+        raise(SymmetricEncryption::CipherError, "The chunked stream holds no chunks. It has been truncated.") if count.zero?
 
-        # A remainder smaller than an auth tag is a truncated stream, which raises when read.
-        size + [remainder - Header::AUTH_TAG_SIZE, 0].max
+        position = @ios.pos
+        @ios.seek(@stream.header_size + ((count - 1) * @stream.frame_size))
+        @stream.decrypt(count - 1, @ios.read.to_s, last: true)
+      ensure
+        @ios.seek(position) if position
+      end
+
+      # Returns nil when the stream has ended, which is only once its last chunk has been verified.
+      def verify_ended!
+        return if @last_verified
+
+        raise(
+          SymmetricEncryption::CipherError,
+          "The chunked stream ends before its last chunk. It has been truncated."
+        )
       end
     end
 
