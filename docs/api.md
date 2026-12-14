@@ -139,8 +139,9 @@ Everything encrypted or decrypted inside the block uses that cipher, including A
 attributes, Mongoid fields, files and streams. The configured ciphers are still searched when
 decrypting, so data encrypted before the block is still readable inside it.
 
-Threads and fibers started inside the block inherit the scope. A thread that already existed does
-not, so handing work to a thread pool inside the block runs that work **without** the scope.
+Fibers started inside the block, which includes Enumerators, inherit the scope. Threads do not,
+whether they were started inside the block or before it, so handing work to another thread or a
+thread pool inside the block runs that work **without** the scope.
 
 ## SymmetricEncryption.cipher
 

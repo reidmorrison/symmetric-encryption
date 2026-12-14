@@ -54,7 +54,7 @@ module SymmetricEncryption
   #
   # Raises SymmetricEncryption::CipherError when no cipher has the supplied version.
   def self.cipher(version = nil)
-    scoped  = Fiber[SCOPED_CIPHERS] if @cipher_scoping
+    scoped  = scoped_ciphers if @cipher_scoping
     primary = scoped ? scoped.first : @cipher
     unless primary
       raise(
@@ -92,9 +92,22 @@ module SymmetricEncryption
   end
   private_class_method :available_versions
 
+  # Returns [Array<SymmetricEncryption::Cipher>] the ciphers that `with_cipher` scoped on this
+  # thread, primary first, or nil outside its block.
+  #
+  # Every new thread copies the fiber storage the scope is held in, so a scope copied into a thread
+  # started inside the block is ignored there: that thread can outlive the block, as a thread
+  # pool's worker does, and would otherwise use the block's cipher for everything it handles
+  # afterwards. A fiber started inside the block runs on the same thread, and keeps the scope.
+  def self.scoped_ciphers
+    scope = Fiber[SCOPED_CIPHERS]
+    scope.ciphers if scope&.thread.equal?(Thread.current)
+  end
+  private_class_method :scoped_ciphers
+
   # Returns whether a primary cipher has been set
   def self.cipher?
-    !((Fiber[SCOPED_CIPHERS]&.first if @cipher_scoping) || @cipher).nil?
+    !((scoped_ciphers&.first if @cipher_scoping) || @cipher).nil?
   end
 
   # Use the supplied cipher for the duration of the block, instead of the configured primary
@@ -126,10 +139,12 @@ module SymmetricEncryption
   #   also configured is taken from here for the duration of the block.
   # * The configured ciphers are still searched, so data encrypted before the block's cipher
   #   existed is still readable inside the block.
-  # * Threads and fibers started inside the block inherit the scope, which includes Enumerators,
-  #   and what they do with it does not leak back out. A thread that already existed does not
-  #   inherit it, since it is copied when the thread is created: handing work to a thread pool
-  #   inside the block runs that work without the scope, so set it again in the worker.
+  # * Fibers started inside the block inherit the scope, which includes Enumerators, and what they
+  #   do with it does not leak back out. Threads do not, whether they were started inside the
+  #   block or before it: a thread started inside the block can outlive it, as a thread pool's
+  #   worker does, and would go on using the block's cipher for everything it handles afterwards.
+  #   Handing work to another thread inside the block runs that work without the scope, so set it
+  #   again there.
   # * Decrypting one customer's data inside another customer's block decrypts it with the wrong
   #   key. An authenticated cipher, `aes-256-gcm`, fails when that happens. `aes-256-cbc` cannot
   #   detect it and returns whatever the wrong key produces, so use an authenticated cipher for
@@ -149,7 +164,7 @@ module SymmetricEncryption
 
     previous = Fiber[SCOPED_CIPHERS]
     begin
-      Fiber[SCOPED_CIPHERS] = [cipher, *secondary_ciphers].freeze
+      Fiber[SCOPED_CIPHERS] = Scope.new(thread: Thread.current, ciphers: [cipher, *secondary_ciphers].freeze)
       yield
     ensure
       Fiber[SCOPED_CIPHERS] = previous
@@ -437,7 +452,10 @@ module SymmetricEncryption
   # thread variable, so that a fiber started inside the block, which is what an Enumerator is,
   # inherits the scope instead of silently encrypting with the configured cipher.
   SCOPED_CIPHERS = :symmetric_encryption_scoped_ciphers
-  private_constant :SCOPED_CIPHERS
+
+  # A scope, with the thread that set it, since a new thread copies it too. See `.scoped_ciphers`.
+  Scope = Data.define(:thread, :ciphers)
+  private_constant :SCOPED_CIPHERS, :Scope
 
   # Defaults
   @cipher                      = nil
