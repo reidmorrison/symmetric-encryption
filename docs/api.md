@@ -212,7 +212,8 @@ through them, not the size of the encrypted file.
 
 `Writer.new` accepts `version:`, `cipher_name:`, `header:`, `random_key:`, `random_iv:`, `compress:`
 and `chunk_size:`. `Reader.new` accepts `buffer_size:` and `version:`. Under an authenticated cipher,
-such as `aes-256-gcm`, `cipher_name:` can only name that same cipher.
+such as `aes-256-gcm`, `cipher_name:` can only name that same cipher, and neither `random_key:` nor
+`random_iv:` can be `false`.
 
 ## Cipher
 

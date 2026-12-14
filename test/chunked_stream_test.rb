@@ -18,6 +18,19 @@ class CountingIO < SimpleDelegator
   end
 end
 
+# Like a File, but without `pos`.
+class PositionlessIO < SimpleDelegator
+  def respond_to_missing?(name, include_private = false)
+    name != :pos && super
+  end
+
+  def method_missing(name, ...)
+    raise(NoMethodError, "undefined method '#{name}' for #{self.class}") if name == :pos
+
+    super
+  end
+end
+
 # A stream encrypted with an authenticated cipher is split into chunks, each with its own auth
 # tag, so that it can be verified as it is read rather than only once all of it has been read.
 class ChunkedStreamTest < Minitest::Test
@@ -264,6 +277,98 @@ class ChunkedStreamTest < Minitest::Test
             SymmetricEncryption::Reader.open(the_file_name) { |file| file.seek(the_data.bytesize) }
           end
         end
+
+        # A caller who rescues the failure and reads on must not be told the stream has ended.
+        it "fails again when read on after a chunk fails its check" do
+          SymmetricEncryption::Reader.open(the_file_name) do |file|
+            assert_raises(OpenSSL::Cipher::CipherError) { file.read }
+            refute_predicate file, :eof?
+            assert_raises(OpenSSL::Cipher::CipherError) { file.read }
+          end
+        end
+
+        it "stays where it was when a seek fails" do
+          SymmetricEncryption::Reader.open(the_file_name) do |file|
+            assert_equal the_data.byteslice(0, 10), file.read(10)
+            assert_raises(OpenSSL::Cipher::CipherError) { file.seek(the_data.bytesize) }
+            assert_equal 10, file.pos
+            assert_equal the_data.byteslice(10, 10), file.read(10)
+          end
+        end
+      end
+
+      # `$stdin` redirected from a file can seek, but is an IO rather than a File, and has no
+      # `size` to find the last chunk with, so it seeks by reading from the beginning instead.
+      it "seeks in a stream that cannot report its size" do
+        File.open(the_file_name, "rb") do |file|
+          io = IO.new(file.fileno, "rb", autoclose: false)
+
+          refute_respond_to io, :size
+
+          SymmetricEncryption::Reader.open(io) do |reader|
+            reader.seek(2000)
+
+            assert_equal the_data.byteslice(2000, 50), reader.read(50)
+
+            reader.seek(-10, IO::SEEK_END)
+
+            assert_equal the_data.byteslice(-10..), reader.read
+          end
+        end
+      end
+
+      it "seeks in a stream that cannot report its position" do
+        File.open(the_file_name, "rb") do |file|
+          SymmetricEncryption::Reader.open(PositionlessIO.new(file)) do |reader|
+            reader.seek(-10, IO::SEEK_END)
+
+            assert_equal the_data.byteslice(-10..), reader.read
+          end
+        end
+      end
+
+      # The size of the encrypted stream is not covered by any auth tag, so a stream cut short
+      # after its size was confirmed must not end early without its new last chunk being verified.
+      it "still detects a stream truncated after its size was confirmed" do
+        File.open(the_file_name, "rb") do |file|
+          SymmetricEncryption::Reader.open(file) do |reader|
+            reader.seek(0, IO::SEEK_END)
+            File.truncate(the_file_name, parsed_header.header_bytes.bytesize + (2 * (the_chunk_size + 16)))
+            # A chunk boundary, so that nothing is decrypted until the read.
+            reader.seek(2048)
+
+            assert_raises(SymmetricEncryption::CipherError) { reader.read(10) }
+          end
+        end
+      end
+
+      # Opening the stream decrypts its first chunk. Finding the size decrypts the last chunk, and
+      # landing at the end needs nothing more, whether or not the last chunk is a full one.
+      [3 * 1024, (3 * 1024) + 500].each do |size|
+        it "decrypts the last chunk once to seek to the end of #{size} bytes" do
+          write(the_data.byteslice(0, size))
+          decrypted = decrypted_chunks do
+            SymmetricEncryption::Reader.open(the_file_name) do |file|
+              file.seek(0, IO::SEEK_END)
+
+              assert_equal size, file.pos
+            end
+          end
+
+          assert_equal [0, (size - 1) / the_chunk_size], decrypted
+        end
+      end
+
+      # Returns [Array<Integer>] the number of each chunk decrypted while the block runs.
+      def decrypted_chunks(&)
+        decrypted = []
+        original  = SymmetricEncryption::ChunkedStream.instance_method(:decrypt)
+        counter   = lambda do |chunk_number, *args, **kwargs|
+          decrypted << chunk_number
+          original.bind_call(self, chunk_number, *args, **kwargs)
+        end
+        SymmetricEncryption::ChunkedStream.stub_any_instance(:decrypt, counter, &)
+        decrypted
       end
 
       it "rejects an unknown whence" do

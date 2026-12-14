@@ -135,6 +135,8 @@ module SymmetricEncryption
     #   random_key: [true|false]
     #     Generate a key for this stream alone, and write it into the header encrypted with the
     #     cipher named by `version`. Requires `random_iv`.
+    #     Mandatory for an authenticated cipher, since part of the nonce of each chunk is derived
+    #     from its position, and streams sharing a key would repeat nonces.
     #     Default: true
     #
     #   random_iv: [true|false]
@@ -311,8 +313,9 @@ module SymmetricEncryption
         raise(
           ArgumentError,
           "An authenticated cipher needs a new key and iv for every stream, so neither :random_key nor :random_iv " \
-          "can be false. The nonce of each chunk holds only a 7 byte random prefix, which streams sharing one key " \
-          "would soon repeat, and a repeated nonce exposes the data and makes the auth tag forgeable."
+          "can be false. Only part of the nonce of each chunk is random, see SymmetricEncryption::ChunkedStream, " \
+          "so streams sharing one key would soon repeat one, and a repeated nonce exposes the data and makes the " \
+          "auth tag forgeable."
         )
       end
 
