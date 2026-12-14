@@ -50,8 +50,8 @@ value's header. Three things to know before switching:
 * Encrypted values grow by roughly 30 bytes, since an authenticated value always carries a header
   and a 16 byte auth tag. Check any column whose length is tight.
 * A value encrypted with `random_iv: false`, so that it can be queried, derives its initialization
-  vector from the value itself rather than using the configured one. The same input still encrypts
-  to the same output, so lookups keep working.
+  vector from the bytes being encrypted rather than using the configured one. The same input still
+  encrypts to the same output, so lookups keep working.
 * Changes to values are only always detected once the old `aes-256-cbc` key has been removed. Until
   then, anyone who can write a value can replace it with one the old key decrypts without any check.
   See [While an unauthenticated cipher is still configured](security.html#while-an-unauthenticated-cipher-is-still-configured).

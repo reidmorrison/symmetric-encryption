@@ -2562,11 +2562,16 @@ User.where(api_key: SymmetricEncryption.encrypt("secret", random_iv: false))
 This works with `aes-256-gcm`, but it does not work the way it does for `aes-256-cbc`. Re-using
 one initialization vector across different values is far more damaging for an authenticated
 cipher than it is for `aes-256-cbc`: it exposes the encrypted data and makes the auth tag
-forgeable. So the initialization vector is derived from the value being encrypted rather than
-taken from the configuration. The same value still encrypts to the same result, which is what
-makes the query work, and two different values never share an initialization vector.
+forgeable. So the initialization vector is derived from the bytes being encrypted, the value
+after any compression, rather than taken from the configuration. The same value still encrypts
+to the same result, which is what makes the query work, and two different values never share an
+initialization vector.
 
 A configured `iv:` is therefore ignored by an authenticated cipher. Every value gets its own.
+
+A compressed value only encrypts to the same result while zlib compresses it to the same bytes,
+with `aes-256-cbc` as much as with `aes-256-gcm`. A host whose zlib differs, such as one built on
+zlib-ng, or the same host after its zlib changes, cannot look up compressed values stored before.
 
 Unlike Active Record encryption, the key for these values can still be rotated. See
 [Key Rotation](key_rotation.html).
@@ -3008,8 +3013,8 @@ value's header. Three things to know before switching:
 * Encrypted values grow by roughly 30 bytes, since an authenticated value always carries a header
   and a 16 byte auth tag. Check any column whose length is tight.
 * A value encrypted with `random_iv: false`, so that it can be queried, derives its initialization
-  vector from the value itself rather than using the configured one. The same input still encrypts
-  to the same output, so lookups keep working.
+  vector from the bytes being encrypted rather than using the configured one. The same input still
+  encrypts to the same output, so lookups keep working.
 * Changes to values are only always detected once the old `aes-256-cbc` key has been removed. Until
   then, anyone who can write a value can replace it with one the old key decrypts without any check.
   See [While an unauthenticated cipher is still configured](security.html#while-an-unauthenticated-cipher-is-still-configured).

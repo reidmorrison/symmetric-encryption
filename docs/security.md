@@ -118,11 +118,16 @@ User.where(api_key: SymmetricEncryption.encrypt("secret", random_iv: false))
 This works with `aes-256-gcm`, but it does not work the way it does for `aes-256-cbc`. Re-using
 one initialization vector across different values is far more damaging for an authenticated
 cipher than it is for `aes-256-cbc`: it exposes the encrypted data and makes the auth tag
-forgeable. So the initialization vector is derived from the value being encrypted rather than
-taken from the configuration. The same value still encrypts to the same result, which is what
-makes the query work, and two different values never share an initialization vector.
+forgeable. So the initialization vector is derived from the bytes being encrypted, the value
+after any compression, rather than taken from the configuration. The same value still encrypts
+to the same result, which is what makes the query work, and two different values never share an
+initialization vector.
 
 A configured `iv:` is therefore ignored by an authenticated cipher. Every value gets its own.
+
+A compressed value only encrypts to the same result while zlib compresses it to the same bytes,
+with `aes-256-cbc` as much as with `aes-256-gcm`. A host whose zlib differs, such as one built on
+zlib-ng, or the same host after its zlib changes, cannot look up compressed values stored before.
 
 Unlike Active Record encryption, the key for these values can still be rotated. See
 [Key Rotation](key_rotation.html).

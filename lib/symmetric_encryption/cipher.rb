@@ -466,38 +466,42 @@ module SymmetricEncryption
       openssl_cipher = ::OpenSSL::Cipher.new(cipher_name)
       openssl_cipher.encrypt
       openssl_cipher.key = @key
-      iv                 = random_iv ? openssl_cipher.random_iv : deterministic_iv(string, compress: compress)
+      data               = compress ? Zlib::Deflate.deflate(string) : string
+      iv                 = random_iv ? openssl_cipher.random_iv : deterministic_iv(data, compress: compress)
       header.iv          = openssl_cipher.iv = iv
 
       # Covers the header, so that the version, the flags, the iv and the cipher name cannot be
       # changed without the auth tag check failing when the value is decrypted.
       openssl_cipher.auth_data = header.auth_data
 
-      encrypted = openssl_cipher.update(compress ? Zlib::Deflate.deflate(string) : string)
+      encrypted = openssl_cipher.update(data)
       encrypted << openssl_cipher.final
       header.auth_tag = openssl_cipher.auth_tag(Header::AUTH_TAG_SIZE)
 
       header.to_s + encrypted
     end
 
-    # Returns [String] an iv derived from the value being encrypted, so that encrypting the same
+    # Returns [String] an iv derived from the data being encrypted, so that encrypting the same
     # value twice returns the same encrypted value, which is what `random_iv: false` asks for.
     #
-    # Re-using one iv across _different_ values would be far worse for an authenticated cipher
-    # than it is for `aes-256-cbc`: it exposes the encrypted data and makes the auth tag
-    # forgeable. Deriving the iv from the value means a repeated iv only ever accompanies
-    # repeated data, which is what was asked for.
+    # Re-using one iv across _different_ data would be far worse for an authenticated cipher than
+    # it is for `aes-256-cbc`: it exposes the encrypted data and makes the auth tag forgeable.
+    # Deriving the iv from exactly the bytes that are encrypted means a repeated iv only ever
+    # accompanies repeated data, which is what was asked for. That is the value after it has been
+    # compressed, not before: zlib builds such as zlib-ng compress the same value to different
+    # bytes, and an iv derived from the value alone would encrypt both under the same iv.
     #
-    # What is encrypted is the value compressed or not, so the iv has to differ between the two:
-    # the same value encrypted once compressed and once not would otherwise encrypt two different
-    # inputs under the same iv. The HMAC key is derived from the cipher's key for this purpose
-    # alone, rather than being the encryption key itself.
+    # Whether the data is compressed is part of the derivation too. The flag is in the header, which
+    # the auth tag covers, so one value that happens to equal another's compressed bytes would
+    # otherwise be encrypted under the same iv with two different headers, which also exposes the
+    # key the auth tag is computed with. The HMAC key is derived from the cipher's key for this
+    # purpose alone, rather than being the encryption key itself.
     #
     # This decides the encrypted value of every attribute that is encrypted without a random iv,
     # which is what queries match against, so it can never change once released.
-    def deterministic_iv(string, compress:)
+    def deterministic_iv(data, compress:)
       iv_key = ::OpenSSL::HMAC.digest("SHA256", @key, DETERMINISTIC_IV_LABEL)
-      ::OpenSSL::HMAC.digest("SHA256", iv_key, (compress ? "\x01" : "\x00").b + string.b)[0, @iv_length]
+      ::OpenSSL::HMAC.digest("SHA256", iv_key, (compress ? "\x01" : "\x00").b + data.b)[0, @iv_length]
     end
 
     DETERMINISTIC_IV_LABEL = "SymmetricEncryption deterministic iv".b.freeze

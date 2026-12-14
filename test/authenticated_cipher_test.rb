@@ -134,13 +134,49 @@ class AuthenticatedCipherTest < Minitest::Test
                      the_cipher.decrypt(the_cipher.encrypt(clear_value, random_iv: false, compress: true))
       end
 
+      # zlib-ng, for one, compresses the same value to different bytes than zlib does. An iv derived
+      # from the value alone would then encrypt two different inputs under the same iv.
+      it "uses a different iv for the same input compressed to different bytes" do
+        compressed = [Zlib::Deflate.deflate(clear_value), Zlib::Deflate.deflate(clear_value, Zlib::NO_COMPRESSION)]
+        values     = compressed.collect do |bytes|
+          deflating_to(bytes) { the_cipher.binary_encrypt(clear_value, random_iv: false, compress: true) }
+        end
+        ivs = values.collect do |value|
+          header = SymmetricEncryption::Header.new
+          header.parse(value)
+          header.iv
+        end
+
+        refute_equal ivs.first, ivs.last
+        values.each { |value| assert_equal clear_value, the_cipher.binary_decrypt(value) }
+      end
+
       # Queries match against these encrypted values, so they can never change once released: a
-      # change to how the iv is derived would stop every lookup on data already stored.
+      # change to how the iv is derived would stop every lookup on data already stored. The
+      # compressed value is pinned against the bytes zlib compressed the input to when it was
+      # pinned, rather than against whatever zlib the tests run with.
       it "returns the value it has always returned" do
         assert_equal "QEVuQwJIDADJdb0kml0Bddel72kQAKnekh+iRyVDtr+va5Na6h2Zo2C0/TirnbXlRw==",
                      the_cipher.encrypt(clear_value, random_iv: false)
-        assert_equal "QEVuQwLIDADurQ4Cqc3SF47v/9oQADB1SBEChlDGxjIzI0UHcl19YpOA3u/ZysXdZy5hXxuEMwVc",
-                     the_cipher.encrypt(clear_value, random_iv: false, compress: true)
+        calls = []
+
+        deflating_to("x\x9C\xF3H\xCD\xC9\xC9W\b\xCF/\xCAI\x01\x00\x18\v\x04\x1D".b, calls: calls) do
+          assert_equal "QEVuQwLIDADksa/WR0mWyydTsCIQAJbvHJB19oU7QJJjVNqT8ev1ZAOPHhu20qe10J6dibEqHT0C",
+                       the_cipher.encrypt(clear_value, random_iv: false, compress: true)
+        end
+        # How the value is compressed, such as at which level, decides the bytes as much as zlib does.
+        assert_equal [[clear_value]], calls
+      end
+
+      # Has Zlib::Deflate.deflate return these bytes for the duration of the block, standing in for
+      # a zlib build that compresses differently from the one the tests run with. The arguments of
+      # every call it stands in for are added to `calls`.
+      def deflating_to(bytes, calls: [], &)
+        stand_in = lambda do |*args|
+          calls << args
+          bytes
+        end
+        Zlib::Deflate.singleton_class.stub_any_instance(:deflate, stand_in, &)
       end
 
       it "does not use the configured iv" do
