@@ -290,7 +290,8 @@ module SymmetricEncryption
         self.key = nil
       else
         encrypted_key, offset = read_string(buffer, offset)
-        self.key              = cipher.binary_decrypt(encrypted_key)
+        verify_key_not_nested!(encrypted_key)
+        self.key = cipher.binary_decrypt(encrypted_key)
       end
 
       if flags.nobits?(FLAG_CIPHER_NAME)
@@ -302,7 +303,9 @@ module SymmetricEncryption
       if flags.nobits?(FLAG_CHUNKED)
         @chunk_size = nil
       else
-        self.chunk_size = 2**buffer.getbyte(offset)
+        exponent = buffer.getbyte(offset)
+        truncated! if exponent.nil?
+        self.chunk_size = 2**exponent
         offset += 1
       end
 
@@ -437,15 +440,35 @@ module SymmetricEncryption
     #     The string copied from the buffer.
     #   offset [Integer]
     #     The new offset within the buffer.
+    #
+    # Raises SymmetricEncryption::CipherError when the buffer ends before the field does.
     def read_string(buffer, offset)
-      # TODO: Length check
-      #   Exception when
-      #   - offset exceeds length of buffer
-      #   byteslice truncates when too long, but returns nil when start is beyond end of buffer
-      len = buffer.byteslice(offset, 2).unpack1("v")
+      length = buffer.byteslice(offset, 2)
+      truncated! unless length&.bytesize == 2
+
+      len     = length.unpack1("v")
       offset += 2
-      out = buffer.byteslice(offset, len)
+      out     = buffer.byteslice(offset, len)
+      truncated! unless out&.bytesize == len
+
       [out, offset + len]
+    end
+
+    # Raises SymmetricEncryption::CipherError for a header that ends part way through a field.
+    def truncated!
+      raise(SymmetricEncryption::CipherError, "The header ends part way through one of its fields. It is truncated.")
+    end
+
+    # Refuses an encrypted key that carries a key of its own.
+    #
+    # The key in a header is decrypted like any other value, and a value can carry a key, so a key
+    # nested inside the encrypted key would be decrypted in turn, and so on, until the stack runs
+    # out. No version has ever written one.
+    def verify_key_not_nested!(encrypted_key)
+      return unless self.class.present?(encrypted_key)
+      return unless encrypted_key.getbyte(MAGIC_HEADER_SIZE + 1)&.anybits?(FLAG_KEY)
+
+      raise(SymmetricEncryption::CipherError, "The key in the header is itself encrypted with a key of its own.")
     end
   end
 end

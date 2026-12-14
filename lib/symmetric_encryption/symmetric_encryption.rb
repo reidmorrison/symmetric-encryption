@@ -247,7 +247,10 @@ module SymmetricEncryption
 
     header    = Header.new
     decrypted =
-      if header.parse!(decoded)
+      # Read without removing the header, since `binary_decrypt` parses it again from the start.
+      # Removing it first would have `binary_decrypt` parse the encrypted data that follows as if
+      # it were a header whenever that data happens to begin with the same 4 bytes.
+      if header.parse(decoded).positive?
         header.cipher.binary_decrypt(decoded, header: header)
       else
         c =
