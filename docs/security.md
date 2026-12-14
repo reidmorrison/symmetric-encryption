@@ -176,9 +176,10 @@ SymmetricEncryption::Reader.open("file.enc") do |file|
 end
 ~~~
 
-One chunk is read, however far into the file the offset is. `IO::SEEK_END` needs the size of the
-decrypted stream, and a chunked stream works that out from the size of the encrypted stream
-rather than by decrypting it, so this is how to ask how much data a stream holds:
+Only the chunk holding the offset is decrypted, however far into the file it is. `IO::SEEK_END`
+needs the size of the decrypted stream, and a chunked stream works that out from the size of the
+encrypted stream and its last chunk, rather than by decrypting all of it, so this is how to ask
+how much data a stream holds:
 
 ~~~ruby
 SymmetricEncryption::Reader.open("file.enc") do |file|
@@ -188,8 +189,14 @@ end
 ~~~
 
 The size of the encrypted stream is the one thing here that no auth tag covers, and nothing is
-trusted to it. A stream that has been truncated leaves a chunk that was written as a middle chunk
-at the end, so reading after a seek fails exactly as reading from the beginning does.
+trusted to it. The last chunk is decrypted as the last one to confirm the size, so a stream that
+has been truncated at a chunk boundary, which leaves a chunk that was written as a middle chunk at
+the end, fails when asked for its size, and when seeking to or past its end, as well as when it
+is read. So does a stream cut down to its header.
+
+Seeking this way needs a stream that has a `size` and a `pos` as well as `seek`, such as a `File`
+or a `StringIO`. One that does not, such as `$stdin` redirected from a file, seeks by reading from
+its beginning instead, as every other stream does.
 
 Write the file with `compress: false` if it has to be seekable. `Reader.open` yields a
 `Zlib::GzipReader` for a compressed stream, and that has no `seek` at all. See

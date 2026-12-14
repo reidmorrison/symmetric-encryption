@@ -269,10 +269,11 @@ module SymmetricEncryption
     # Returns whether the end of file has been reached for this stream
     #
     # A chunked stream reads ahead, so it can still hold a chunk that has not been decrypted yet
-    # once the underlying stream has been read to its end. That is checked last, behind
-    # `@ios.eof?`, so that reading an unauthenticated stream never evaluates it.
+    # once the underlying stream has been read to its end, and it has not ended until the chunk
+    # encrypted as the last one has been verified. That is checked last, behind `@ios.eof?`, so
+    # that reading an unauthenticated stream never evaluates it.
     def eof?
-      @read_buffer.empty? && @ios.eof? && (@chunk_buffer.nil? || @chunk_buffer.empty?)
+      @read_buffer.empty? && @ios.eof? && (@chunk_buffer.nil? || @chunk_buffer.ended?)
     end
 
     # Return the number of bytes read so far from the input stream
@@ -324,8 +325,13 @@ module SymmetricEncryption
         return skip(offset)
       end
 
-      @read_buffer.clear
+      # Moves the chunk buffer first, which raises when the stream's last chunk fails its check,
+      # so that a seek to or past the end of a stream cut short leaves what has already been
+      # decrypted in place. A seek part way into a chunk that fails its own check raises from
+      # `read_block` after the chunk buffer has moved, with `pos` unchanged: reading on then
+      # fails again on that chunk, rather than going on from `pos`.
       within = @chunk_buffer.seek(offset)
+      @read_buffer.clear
       # A chunk is the smallest amount that can be decrypted, so landing part way into one means
       # decrypting it and dropping the bytes before the offset.
       unless within.zero?
@@ -346,7 +352,7 @@ module SymmetricEncryption
     # A chunked stream knows this from the size of the encrypted stream. Any other stream has to
     # be decrypted in full to find out, and is left at its end for the caller to rewind.
     def stream_size
-      return @chunk_buffer.plain_text_size if random_access? && @ios.respond_to?(:size)
+      return @chunk_buffer.plain_text_size if random_access?
 
       rewind
       size = 0
@@ -361,16 +367,17 @@ module SymmetricEncryption
     # Returns [true|false] whether the stream can be positioned without decrypting everything up
     # to that point. See `#seek`.
     def random_access?
-      !@chunk_buffer.nil? && @ios.respond_to?(:seek)
+      !@chunk_buffer.nil? && @chunk_buffer.seekable?
     end
 
     # Returns [true|false] whether there is more encrypted data still to be decrypted.
     #
     # Not the same as `!eof?`, which is also false while the read buffer still holds decrypted
     # data. A chunked stream reads ahead, so the underlying stream reaches its end while a chunk
-    # that has not been decrypted yet is still held.
+    # that has not been decrypted yet is still held, and a chunked stream cut short has more to
+    # decrypt until reading on reports it.
     def more_to_decrypt?
-      !@ios.eof? || !(@chunk_buffer.nil? || @chunk_buffer.empty?)
+      !@ios.eof? || !(@chunk_buffer.nil? || @chunk_buffer.ended?)
     end
 
     # Read the header from the file if present

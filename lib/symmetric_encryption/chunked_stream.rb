@@ -153,9 +153,11 @@ module SymmetricEncryption
         self
       end
 
-      # Returns [true|false] whether every byte read so far has been decrypted.
-      def empty?
-        @buffer.empty?
+      # Returns [true|false] whether the stream has been read to its end: every byte read so far
+      # has been decrypted, and the last of them was the chunk encrypted as the last one. A stream
+      # cut short never reaches its end, so that reading on reaches the check that reports it.
+      def ended?
+        @buffer.empty? && @last_verified
       end
 
       # Returns [String] the next decrypted chunk, or nil once the stream is exhausted.
@@ -170,10 +172,27 @@ module SymmetricEncryption
         @buffer << @ios.read(@buffer_size, @read_buffer ||= "".b).to_s while (@buffer.bytesize <= frame_size) && !@ios.eof?
         return verify_ended! if @buffer.empty?
 
-        last  = @buffer.bytesize <= frame_size
-        frame = @buffer.slice!(0, last ? @buffer.bytesize : frame_size)
+        last   = @buffer.bytesize <= frame_size
+        length = last ? @buffer.bytesize : frame_size
 
-        decrypted      = @stream.decrypt(@chunk_number, frame, last: last)
+        frame = @buffer.slice!(0, length)
+        begin
+          decrypted = @stream.decrypt(@chunk_number, frame, last: last)
+        rescue StandardError
+          # Put back, so that a caller who rescues a chunk that fails its check and reads on gets
+          # the same failure again, rather than whatever follows it, or the end of the stream.
+          # Removed before it is verified rather than after, since copying it out first would copy
+          # every chunk of the stream twice.
+          #
+          # Deliberately not put back when something other than a StandardError stops it, such as
+          # a timeout, Ctrl-C or `Thread#raise`. `Reader` moves its `pos` only once a read or seek
+          # has finished, so after an interrupt reading on from a chunk that was put back would
+          # return data from the wrong offset without an error. With the chunk gone, reading on
+          # fails instead, since the next chunk fails its check or the stream reads as cut short,
+          # and the stream has to be opened again.
+          @buffer.prepend(frame)
+          raise
+        end
         @chunk_number += 1
         @last_verified = last
         decrypted
@@ -189,29 +208,52 @@ module SymmetricEncryption
       # reading anything else. That is only true of a chunked stream: an unchunked one is a
       # single cipher text that has to be decrypted from the beginning.
       #
-      # An offset at or beyond the last chunk leaves nothing to read, so the last chunk is
-      # verified here instead: otherwise a stream cut short would read as having ended early.
+      # An offset at or beyond the end leaves nothing to read, so the last chunk is verified here
+      # instead: otherwise a stream cut short would read as having ended early. That happens before
+      # anything changes, so that a stream which fails the check is left where it was.
+      #
+      # Once the size has been confirmed, the end is where it was confirmed to be, rather than where
+      # the size of the encrypted stream says it is now: a stream cut short since then would
+      # otherwise end early without its new last chunk being verified.
       def seek(offset)
         chunk_number, within = offset.divmod(@stream.chunk_size)
+        at_end               = @plain_text_size ? offset >= @plain_text_size : chunk_number >= frame_count
+        if at_end
+          plain_text_size
+          chunk_number = @confirmed_frame_count
+          within       = 0
+        end
 
-        @last_verified = chunk_number >= frame_count
-        last_chunk if @last_verified
         @ios.seek(@stream.header_size + (chunk_number * @stream.frame_size))
         @buffer.clear
-        @chunk_number = chunk_number
+        @chunk_number  = chunk_number
+        @last_verified = at_end
         within
       end
 
+      # Returns [true|false] whether the stream can be positioned at any chunk, which takes `seek`,
+      # and `size` and `pos` to find its last chunk and come back from it.
+      def seekable?
+        @ios.respond_to?(:seek) && @ios.respond_to?(:size) && @ios.respond_to?(:pos)
+      end
+
       # Returns [Integer] the number of plain text bytes in the stream, decrypting only its last
-      # chunk. Named for what it measures, since `empty?` above is about the read ahead buffer
-      # rather than the stream.
+      # chunk.
       #
       # Every chunk holds `chunk_size` plain text bytes except the last, so the size follows from
       # the size of the encrypted stream. That size is not authenticated, so the last chunk is
       # decrypted as the last one to confirm it: a stream cut short at a chunk boundary leaves a
       # chunk that was encrypted as a middle chunk at the end, which fails its auth tag check.
+      #
+      # Remembered once confirmed, along with the number of chunks it was confirmed for, so that
+      # seeking to the end after asking for the size does not decrypt the last chunk a second time.
       def plain_text_size
-        ((frame_count - 1) * @stream.chunk_size) + last_chunk.bytesize
+        return @plain_text_size if @plain_text_size
+
+        count                  = frame_count
+        @plain_text_size       = ((count - 1) * @stream.chunk_size) + last_chunk(count).bytesize
+        @confirmed_frame_count = count
+        @plain_text_size
       end
 
       private
@@ -222,11 +264,10 @@ module SymmetricEncryption
         data.positive? ? ((data + @stream.frame_size - 1) / @stream.frame_size) : 0
       end
 
-      # Returns [String] the last chunk, decrypted and verified as the last one.
+      # Returns [String] the last of `count` chunks, decrypted and verified as the last one.
       #
       # Leaves the stream where it was.
-      def last_chunk
-        count = frame_count
+      def last_chunk(count)
         raise(SymmetricEncryption::CipherError, "The chunked stream holds no chunks. It has been truncated.") if count.zero?
 
         position = @ios.pos

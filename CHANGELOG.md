@@ -226,11 +226,13 @@ This project adheres to [Semantic Versioning](http://semver.org/).
 - `SymmetricEncryption::Reader#seek` no longer decrypts everything up to the point asked for when
   the stream is a chunked one. Chunking made this possible: each chunk is encrypted on its own,
   against a nonce derived from where it sits in the stream, so the chunk holding an offset can be
-  decrypted without decrypting anything before it. One chunk is read whatever the offset, and
-  `IO::SEEK_END` derives the size of the decrypted stream from the size of the encrypted stream
-  and its last chunk rather than by reading all of it, so `seek(0, IO::SEEK_END)` followed by
-  `pos` is how to ask how much data a stream holds. Seeking to the end of a 25 MB file went from
-  reading it twice to reading one chunk.
+  decrypted without decrypting anything before it. Only the chunk holding the offset is decrypted,
+  whatever the offset, and `IO::SEEK_END` derives the size of the decrypted stream from the size of
+  the encrypted stream and its last chunk rather than by reading all of it, so
+  `seek(0, IO::SEEK_END)` followed by `pos` is how to ask how much data a stream holds. Seeking to
+  the end of a 25 MB file went from reading it twice to decrypting one chunk. Seeking this way
+  needs a stream with a `size` and a `pos`, such as a `File`; one without, such as `$stdin`, seeks
+  by reading from its beginning as before.
 
   The size of the encrypted stream is the one input here that no auth tag covers, and nothing is
   trusted to it. Asking for the size, or seeking to or past the end, decrypts the last chunk as
