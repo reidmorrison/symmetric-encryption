@@ -309,12 +309,13 @@ Once nothing is left holding the old key, drop it from the call.
 
 #### Where the scope reaches
 
-The scope belongs to the current fiber. Threads and fibers started inside the block inherit it,
-which includes Enumerators, and what they do with it does not leak back out.
+The scope belongs to the current fiber and its thread. Fibers started inside the block inherit
+it, which includes Enumerators, and what they do with it does not leak back out.
 
-A thread that already existed does not inherit it, because the scope is copied when a thread is
-created. Handing work to a thread pool, or to a background job, runs that work without the
-scope. Set it again there:
+Threads do not inherit it, whether they were started inside the block or before it. A thread
+started inside the block can outlive it, as a thread pool's worker does, and would otherwise go
+on encrypting everything it handles afterwards with the block's key. Handing work to another
+thread, a thread pool, or a background job, runs that work without the scope. Set it again there:
 
 ~~~ruby
 class PersonJob < ApplicationJob

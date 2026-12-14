@@ -320,10 +320,12 @@ This project adheres to [Semantic Versioning](http://semver.org/).
   Supply `secondary_ciphers:` to rotate a scoped key, the same way the configured keys rotate:
   add the new key as the primary one and keep the old one for reading until nothing needs it.
 
-  The scope belongs to the current fiber. Threads and fibers started inside the block inherit it,
-  which includes Enumerators, and what they do with it does not leak back out. A thread that
-  already existed does not, so work handed to a thread pool or a background job runs without the
-  scope and has to set it again.
+  The scope belongs to the current fiber and its thread. Fibers started inside the block inherit
+  it, which includes Enumerators, and what they do with it does not leak back out. Threads do not,
+  whether they were started inside the block or before it: a thread started inside the block can
+  outlive it, as a thread pool's worker does, and would otherwise go on encrypting everything it
+  handles afterwards with the block's key. Work handed to another thread, a thread pool or a
+  background job runs without the scope and has to set it again.
 
   See the [Multiple Ciphers Guide](https://encryption.reidmorrison.com/multiple_ciphers.html).
 

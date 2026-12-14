@@ -145,7 +145,8 @@ class WithCipherTest < Minitest::Test
     end
 
     # Fiber storage rather than a thread variable, so that an Enumerator, which is a fiber, does
-    # not silently drop back to the configured cipher part way through.
+    # not silently drop back to the configured cipher part way through. A new thread copies fiber
+    # storage too, but can outlive the block, so the scope stays with the thread that set it.
     describe "other fibers and threads" do
       it "is inherited by an enumerator" do
         SymmetricEncryption.with_cipher(the_cipher) do
@@ -155,9 +156,39 @@ class WithCipherTest < Minitest::Test
         end
       end
 
-      it "is inherited by a thread started inside the block" do
+      it "is inherited by a fiber started inside the block" do
         SymmetricEncryption.with_cipher(the_cipher) do
-          assert_same the_cipher, Thread.new { SymmetricEncryption.cipher }.value
+          assert_same the_cipher, Fiber.new { SymmetricEncryption.cipher }.resume
+        end
+      end
+
+      it "is not inherited by a thread started inside the block" do
+        configured = SymmetricEncryption.cipher
+
+        SymmetricEncryption.with_cipher(the_cipher) do
+          assert_same configured, Thread.new { SymmetricEncryption.cipher }.value
+        end
+      end
+
+      # A thread pool starts its workers when work first arrives, which can be inside the block.
+      # Each worker then handles work for everyone else long after the block has ended.
+      it "is not kept by a thread that outlives the block" do
+        configured = SymmetricEncryption.cipher
+        jobs       = Queue.new
+        worker     = nil
+        SymmetricEncryption.with_cipher(the_cipher) do
+          worker = Thread.new { jobs.pop.call }
+        end
+        jobs << -> { SymmetricEncryption.cipher }
+
+        assert_same configured, worker.value
+      end
+
+      it "can be set again in a thread started inside the block" do
+        SymmetricEncryption.with_cipher(another_cipher) do
+          scoped = Thread.new { SymmetricEncryption.with_cipher(the_cipher) { SymmetricEncryption.cipher } }.value
+
+          assert_same the_cipher, scoped
         end
       end
 
