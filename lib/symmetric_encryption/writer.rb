@@ -287,6 +287,12 @@ module SymmetricEncryption
     # written to the file so far.
     attr_reader :size
 
+    # Returns [String] a description of this writer that leaves out the data it holds until it has
+    # been encrypted, and the key that encrypts the stream.
+    def inspect
+      "#<#{self.class}:0x#{__id__.to_s(16)} @size=#{size.inspect} @closed=#{closed?}>"
+    end
+
     private
 
     # Asks the cipher named by `version` whether data under it may be encrypted with `cipher_name`,

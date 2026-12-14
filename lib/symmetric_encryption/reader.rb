@@ -183,6 +183,12 @@ module SymmetricEncryption
       @closed || (@ios.respond_to?(:closed?) && @ios.closed?)
     end
 
+    # Returns [String] a description of this reader that leaves out the data it has decrypted but
+    # not yet handed out, and the key that decrypts the stream.
+    def inspect
+      "#<#{self.class}:0x#{__id__.to_s(16)} @version=#{version.inspect} @pos=#{pos.inspect} @closed=#{closed?}>"
+    end
+
     # Flush the read stream
     #  Needed by XLS gem
     def flush

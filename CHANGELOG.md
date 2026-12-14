@@ -547,6 +547,16 @@ This project adheres to [Semantic Versioning](http://semver.org/).
   stack with a `SystemStackError`, which `rescue => e` does not catch, when the key it holds is
   itself encrypted with a key of its own, nested thousands of times over. No version has ever
   written a nested key.
+- Keys and decrypted data no longer show up in `inspect`, and so in console sessions, exceptions
+  and log lines that describe an object. `SymmetricEncryption::Key` showed its key, a parsed
+  `SymmetricEncryption::Header` the decrypted key of the data, `SymmetricEncryption::Reader` the
+  decrypted data it had not handed out yet, and `SymmetricEncryption::Writer` the data and the key
+  of the stream it was encrypting. Each now describes itself the way `SymmetricEncryption::Cipher`
+  always has, with `[FILTERED]` in place of the key.
+- A decrypted value that cannot be converted to the `type:` asked for, such as `:integer` or
+  `:json`, raises the same `Coercible::UnsupportedCoercion` or `JSON::ParserError` as before, but
+  its message no longer quotes the decrypted value, and the original error, which did, is no longer
+  attached as its cause. Error trackers report both.
 
 ### Fixed: key rotation
 

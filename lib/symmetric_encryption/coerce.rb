@@ -50,6 +50,17 @@ module SymmetricEncryption
       else
         coerce(value, type, String)
       end
+    rescue Coercible::UnsupportedCoercion, JSON::ParserError => e
+      # Both quote the value they could not convert, which here is the decrypted data, and an
+      # error message ends up in logs and error trackers. Raised again without it, and without the
+      # original as its cause, which would carry the same message.
+      raise(
+        e.class,
+        "The decrypted value could not be converted to #{type.inspect}. It is left out of this message, since it " \
+        "was encrypted.",
+        e.backtrace,
+        cause: nil
+      )
     end
 
     # Coerce the value into the string that is then encrypted.

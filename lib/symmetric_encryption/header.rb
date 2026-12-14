@@ -377,6 +377,14 @@ module SymmetricEncryption
       @auth_data ||= build_auth_data
     end
 
+    # Returns [String] a description of this header that leaves out the key it holds, which once
+    # parsed is the decrypted key for the data.
+    def inspect
+      "#<#{self.class}:0x#{__id__.to_s(16)} @version=#{version.inspect} @compress=#{compress.inspect} " \
+        "@iv=#{iv.inspect} @key=#{key ? '"[FILTERED]"' : 'nil'} @cipher_name=#{cipher_name.inspect} " \
+        "@auth_tag=#{auth_tag.inspect} @chunk_size=#{chunk_size.inspect}>"
+    end
+
     private
 
     FLAG_COMPRESSED  = 0b1000_0000

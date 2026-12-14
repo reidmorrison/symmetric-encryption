@@ -129,6 +129,13 @@ module SymmetricEncryption
       decrypted << openssl_cipher.final
     end
 
+    # Returns [String] a description of this stream that leaves out the key every chunk is
+    # encrypted with.
+    def inspect
+      "#<#{self.class}:0x#{__id__.to_s(16)} @cipher_name=#{cipher_name.inspect} @key=\"[FILTERED]\" " \
+        "@chunk_size=#{chunk_size.inspect}>"
+    end
+
     # Reads a chunked stream from an IO stream, one chunk at a time.
     #
     # Holds the read ahead buffer and the number of the next chunk. `Reader` keeps one of these

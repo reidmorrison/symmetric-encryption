@@ -544,6 +544,41 @@ class ChunkedStreamTest < Minitest::Test
       end
     end
 
+    # Each holds a key, or data that is not encrypted yet, that a log line or a console session must
+    # not show.
+    describe "#inspect" do
+      it "leaves the key out of a chunked stream" do
+        stream = SymmetricEncryption::ChunkedStream.new(
+          cipher_name: "aes-256-gcm", key: "1234567890ABCDEF1234567890ABCDEF", nonce_prefix: "1234567",
+          header_bytes: "header", chunk_size: 1024
+        )
+
+        refute_includes stream.inspect, "1234567890ABCDEF1234567890ABCDEF"
+        assert_includes stream.inspect, "[FILTERED]"
+      end
+
+      it "leaves the data and the key out of a writer" do
+        File.open(the_file_name, "wb") do |file|
+          writer = SymmetricEncryption::Writer.new(file, chunk_size: 1024)
+          writer.write(the_data.byteslice(0, 100))
+
+          refute_includes writer.inspect, the_data.byteslice(0, 100).inspect[1..20]
+          refute_includes writer.inspect, writer.instance_variable_get(:@stream_key).inspect[1..20]
+          writer.close
+        end
+      end
+
+      it "leaves the data out of a reader" do
+        write(the_data)
+        SymmetricEncryption::Reader.open(the_file_name) do |file|
+          file.read(10)
+
+          refute_includes file.inspect, the_data.byteslice(10, 100).inspect[1..20]
+          refute_includes file.inspect, "@read_buffer"
+        end
+      end
+    end
+
     describe "chunk size" do
       it "is rejected when it is not a power of two" do
         assert_raises SymmetricEncryption::CipherError do

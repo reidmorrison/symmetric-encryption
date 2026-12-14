@@ -85,6 +85,13 @@ module SymmetricEncryption
       result << openssl_cipher.final
     end
 
+    # Returns [String] a description of this key that leaves the key itself out, so that it can be
+    # logged, and so that the key does not end up in an exception or a console session.
+    def inspect
+      "#<#{self.class}:0x#{__id__.to_s(16)} @key=\"[FILTERED]\" @iv=#{iv.inspect} " \
+        "@cipher_name=#{cipher_name.inspect}>"
+    end
+
     private
 
     # Returns [String] the encrypted data with the trailing auth tag removed, after handing the tag
