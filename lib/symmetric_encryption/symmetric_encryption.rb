@@ -99,11 +99,28 @@ module SymmetricEncryption
   # started inside the block is ignored there: that thread can outlive the block, as a thread
   # pool's worker does, and would otherwise use the block's cipher for everything it handles
   # afterwards. A fiber started inside the block runs on the same thread, and keeps the scope.
+  #
+  # Each scope names its thread by the thread's owner token rather than by `Thread.current`,
+  # which JRuby answers with a different object inside every fiber. See `.scope_owner`.
   def self.scoped_ciphers
     scope = Fiber[SCOPED_CIPHERS]
-    scope.ciphers if scope&.thread.equal?(Thread.current)
+    return unless scope
+
+    scope.ciphers if scope.owner.equal?(Thread.current.thread_variable_get(SCOPE_OWNER))
   end
   private_class_method :scoped_ciphers
+
+  # Returns [Object] the token that stands for the current thread in a scope, made the first time
+  # the thread sets one.
+  #
+  # Held in a thread variable, which every fiber of a thread shares, on JRuby as well as MRI, and
+  # which a new thread starts without. A scope holds this token rather than the thread itself, so
+  # that a worker that copied the scope does not keep the thread that set it, and everything that
+  # thread held, alive after it ends.
+  def self.scope_owner
+    Thread.current.thread_variable_get(SCOPE_OWNER) || Thread.current.thread_variable_set(SCOPE_OWNER, Object.new)
+  end
+  private_class_method :scope_owner
 
   # Returns whether a primary cipher has been set
   def self.cipher?
@@ -164,7 +181,7 @@ module SymmetricEncryption
 
     previous = Fiber[SCOPED_CIPHERS]
     begin
-      Fiber[SCOPED_CIPHERS] = Scope.new(thread: Thread.current, ciphers: [cipher, *secondary_ciphers].freeze)
+      Fiber[SCOPED_CIPHERS] = Scope.new(owner: scope_owner, ciphers: [cipher, *secondary_ciphers].freeze)
       yield
     ensure
       Fiber[SCOPED_CIPHERS] = previous
@@ -453,9 +470,13 @@ module SymmetricEncryption
   # inherits the scope instead of silently encrypting with the configured cipher.
   SCOPED_CIPHERS = :symmetric_encryption_scoped_ciphers
 
-  # A scope, with the thread that set it, since a new thread copies it too. See `.scoped_ciphers`.
-  Scope = Data.define(:thread, :ciphers)
-  private_constant :SCOPED_CIPHERS, :Scope
+  # Where each thread keeps the token that stands for it in a scope. See `.scope_owner`.
+  SCOPE_OWNER = :symmetric_encryption_scope_owner
+
+  # A scope, with the owner token of the thread that set it, since a new thread copies it too.
+  # See `.scoped_ciphers`.
+  Scope = Data.define(:owner, :ciphers)
+  private_constant :SCOPED_CIPHERS, :SCOPE_OWNER, :Scope
 
   # Defaults
   @cipher                      = nil
