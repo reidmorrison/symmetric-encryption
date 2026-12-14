@@ -147,12 +147,16 @@ class WithCipherTest < Minitest::Test
     # Fiber storage rather than a thread variable, so that an Enumerator, which is a fiber, does
     # not silently drop back to the configured cipher part way through. A new thread copies fiber
     # storage too, but can outlive the block, so the scope stays with the thread that set it.
+    #
+    # JRuby answers `Thread.current` with a different object inside each fiber, so run these on
+    # JRuby too after changing how a scope recognizes its thread.
     describe "other fibers and threads" do
+      # `next` runs the enumerator in a fiber of its own, where `first` would not.
       it "is inherited by an enumerator" do
         SymmetricEncryption.with_cipher(the_cipher) do
           enumerator = Enumerator.new { |yielder| yielder << SymmetricEncryption.cipher }
 
-          assert_same the_cipher, enumerator.first
+          assert_same the_cipher, enumerator.next
         end
       end
 
@@ -160,6 +164,25 @@ class WithCipherTest < Minitest::Test
         SymmetricEncryption.with_cipher(the_cipher) do
           assert_same the_cipher, Fiber.new { SymmetricEncryption.cipher }.resume
         end
+      end
+
+      it "is inherited by a fiber started inside a block that was entered in a fiber" do
+        scoped = Thread.new do
+          Fiber.new do
+            SymmetricEncryption.with_cipher(the_cipher) { Fiber.new { SymmetricEncryption.cipher }.resume }
+          end.resume
+        end.value
+
+        assert_same the_cipher, scoped
+      end
+
+      # A thread that has never set a scope has no owner token either, which must not match the
+      # missing scope.
+      it "leaves a thread that never set a scope with the configured cipher" do
+        configured = SymmetricEncryption.cipher
+        SymmetricEncryption.with_cipher(the_cipher) { nil }
+
+        assert_same configured, Thread.new { SymmetricEncryption.cipher }.value
       end
 
       it "is not inherited by a thread started inside the block" do
