@@ -154,6 +154,20 @@ This project adheres to [Semantic Versioning](http://semver.org/).
   - The auth tag has to be exactly 16 bytes. OpenSSL accepts a truncated tag, which an attacker
     who can write to the value could forge in at most 256 attempts, so a short tag is rejected.
     See [ruby/openssl#63](https://github.com/ruby/openssl/issues/63).
+  - Whether a value or a stream is verified is decided by the cipher its version selects, never by
+    its header. A header can name the cipher that encrypted the data, and whoever can change the
+    data can change that name: `aes-256-gcm` encrypts with `aes-256-ctr` underneath, so naming
+    `aes-256-ctr` would decrypt the data with no check at all. Under an authenticated cipher, data
+    whose header names an unauthenticated cipher is therefore refused, and
+    `SymmetricEncryption::Writer` refuses an unauthenticated `cipher_name:`. Under an
+    unauthenticated cipher a header may still name any cipher, as before, so a stream written with
+    `cipher_name: "aes-256-gcm"` under an `aes-256-cbc` cipher detects changes to its data, but not
+    a header rewritten to name an unauthenticated cipher. Configure the authenticated cipher itself
+    for data that must always be verified.
+  - A header that sets a flag this version does not define is refused instead of being ignored. A
+    flag added by a later version changes what the data means, such as one for padding, and a
+    version that ignored it would return the wrong value without any error. No earlier version has
+    ever set those flags.
   - `random_iv: false` still returns the same encrypted value for the same input, so an attribute
     can still be queried. The initialization vector is derived from the value being encrypted
     rather than taken from the configuration, because re-using one initialization vector across

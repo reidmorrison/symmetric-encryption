@@ -235,6 +235,21 @@ class CipherTest < Minitest::Test
         assert_equal Encoding::UTF_8, buffer.encoding
       end
 
+      # A flag added by a later version changes what the data means, so ignoring it would return
+      # the wrong value without any error.
+      [0b0000_0010, 0b0000_0001].each do |flag|
+        it "refuses a header that sets the undefined flag 0b#{format('%08b', flag)}" do
+          buffer = binary_encrypted_value.dup
+          buffer.setbyte(5, buffer.getbyte(5) | flag)
+
+          error = assert_raises SymmetricEncryption::CipherError do
+            SymmetricEncryption::Header.new.parse(buffer)
+          end
+
+          assert_includes error.message, format("0b%08b", flag)
+        end
+      end
+
       describe "with random_iv" do
         let :random_iv do
           true

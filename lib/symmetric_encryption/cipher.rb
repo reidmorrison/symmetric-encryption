@@ -360,7 +360,7 @@ module SymmetricEncryption
       offset = header.parse(str)
       data   = offset.positive? ? str[offset..] : str
 
-      openssl_cipher = ::OpenSSL::Cipher.new(header.cipher_name || cipher_name)
+      openssl_cipher = ::OpenSSL::Cipher.new(cipher_name_for(header))
       openssl_cipher.decrypt
       # Before the key and the iv, so that a value that disagrees with the cipher about whether it
       # is authenticated is reported as such, rather than as whatever the mismatch breaks first.
@@ -377,6 +377,44 @@ module SymmetricEncryption
       result = openssl_cipher.update(data)
       result << openssl_cipher.final
       header.compressed? ? Zlib::Inflate.inflate(result) : result
+    end
+
+    # Returns [String] the name of the OpenSSL cipher that decrypts data carrying this header,
+    # which is this cipher's own unless the header names another.
+    #
+    # A header names a cipher when the data was written with a `cipher_name:` of its own, which
+    # `Writer` allows. That name is read from the encrypted data, so anyone who can change the data
+    # can change it, and it must not be able to switch the auth tag check off: `aes-256-ctr` named
+    # in front of data that `aes-256-gcm` encrypted decrypts it, without any check, into whatever
+    # the attacker turned it into. So when this cipher is authenticated, the data must have been
+    # encrypted with an authenticated cipher too, and its auth tag is then verified as usual.
+    #
+    # When this cipher is not authenticated, the header may name any cipher, as it always could.
+    # Data written with an authenticated `cipher_name:` under an unauthenticated cipher therefore
+    # detects changes to the data, but not a header rewritten to name an unauthenticated cipher.
+    #
+    # Raises SymmetricEncryption::CipherError when the header names a cipher that OpenSSL does not
+    # support, or an unauthenticated cipher while this cipher is authenticated.
+    def cipher_name_for(header)
+      name = header.cipher_name
+      return cipher_name if name.nil? || name == cipher_name
+      return name if !authenticated? || self.class.authenticated_cipher_name?(name)
+
+      raise(
+        SymmetricEncryption::CipherError,
+        "The encrypted data names #{name.inspect}, which is not an authenticated cipher, but its version, " \
+        "#{version}, is the authenticated cipher #{cipher_name.inspect}. Data encrypted under an authenticated " \
+        "cipher can only be decrypted with an authenticated cipher, so that its auth tag is always verified."
+      )
+    end
+
+    # Returns [true|false] whether OpenSSL's cipher of this name is an authenticated cipher.
+    #
+    # Raises SymmetricEncryption::CipherError when OpenSSL does not support a cipher of this name.
+    def self.authenticated_cipher_name?(name)
+      ::OpenSSL::Cipher.new(name).authenticated?
+    rescue RuntimeError, ArgumentError => e
+      raise(SymmetricEncryption::CipherError, "Unsupported cipher #{name.inspect}: #{e.message}")
     end
 
     # Returns the magic header after applying the encoding in this cipher

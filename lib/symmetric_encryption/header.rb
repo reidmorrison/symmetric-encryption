@@ -276,6 +276,7 @@ module SymmetricEncryption
 
       flags = buffer.getbyte(offset)
       offset += 1
+      verify_flags!(flags)
 
       self.compress = flags.anybits?(FLAG_COMPRESSED)
 
@@ -366,8 +367,29 @@ module SymmetricEncryption
     FLAG_CIPHER_NAME = 0b0001_0000
     FLAG_AUTH_TAG    = 0b0000_1000
     FLAG_CHUNKED     = 0b0000_0100
+    FLAGS_KNOWN      = FLAG_COMPRESSED | FLAG_IV | FLAG_KEY | FLAG_CIPHER_NAME | FLAG_AUTH_TAG | FLAG_CHUNKED
     private_constant :FLAG_COMPRESSED, :FLAG_IV, :FLAG_KEY, :FLAG_CIPHER_NAME, :FLAG_AUTH_TAG,
-                     :FLAG_CHUNKED
+                     :FLAG_CHUNKED, :FLAGS_KNOWN
+
+    # Refuses a header that sets a flag this version does not define, rather than ignoring it.
+    #
+    # A later version that adds a flag, such as one for padding, changes what the data means. A
+    # version that ignored the flag would decrypt the data without applying it, and return the
+    # wrong value without any error. No earlier version has ever set these bits, so refusing them
+    # cannot make existing data unreadable.
+    def verify_flags!(flags)
+      unknown = flags & ~FLAGS_KNOWN
+      return if unknown.zero?
+
+      raise(
+        SymmetricEncryption::CipherError,
+        format(
+          "The header sets flags 0b%<flags>08b that this version of Symmetric Encryption does not support. " \
+          "It was written by a later version, or it has been changed.",
+          flags: unknown
+        )
+      )
+    end
 
     # Returns [String] the header, excluding the auth tag. See `#auth_data`.
     def build_auth_data

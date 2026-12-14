@@ -389,7 +389,9 @@ module SymmetricEncryption
         @compressed     = header.compressed?
         @version        = header.version
         cipher          = header.cipher
-        cipher_name     = header.cipher_name || cipher.cipher_name
+        # The cipher that the version selects decides whether a cipher named in the header may be
+        # used, so that a rewritten header cannot switch off the auth tag check.
+        cipher_name     = cipher.cipher_name_for(header)
         key             = header.key
         iv              = header.iv
       else
