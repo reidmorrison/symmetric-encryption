@@ -537,6 +537,17 @@ This project adheres to [Semantic Versioning](http://semver.org/).
   buffers, in `Reader#read` and `ReEncryptFiles#re_encrypt_lines`, were also literals that are
   appended to. Reported by @moznion in #172.
 
+- `SymmetricEncryption.decrypt`, and so every encrypted Active Record attribute, failed to decrypt
+  a value whose encrypted data happens to begin with the same 4 bytes as a header, which is about
+  one value in 4 billion encrypted with a random iv, and every value of some inputs encrypted
+  without one. It removed the header and then had the cipher parse what followed as if it were
+  another header. `Cipher#decrypt` was unaffected.
+- A damaged or hostile header raises `SymmetricEncryption::CipherError` instead of `NoMethodError`
+  or `TypeError` when it ends part way through one of its fields, and instead of exhausting the
+  stack with a `SystemStackError`, which `rescue => e` does not catch, when the key it holds is
+  itself encrypted with a key of its own, nested thousands of times over. No version has ever
+  written a nested key.
+
 ### Fixed: key rotation
 
 - `--rotate-keys` did nothing when the keys are held in AWS KMS or Google Cloud KMS, while still

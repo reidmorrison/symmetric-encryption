@@ -250,6 +250,46 @@ class CipherTest < Minitest::Test
         end
       end
 
+      # Fields are length prefixed, and a header read from damaged or hostile data can claim more
+      # than there is.
+      describe "a header that ends part way through" do
+        def refutes_parsing(buffer)
+          error = assert_raises SymmetricEncryption::CipherError do
+            SymmetricEncryption::Header.new.parse(buffer)
+          end
+
+          assert_includes error.message, "truncated"
+        end
+
+        it "a field" do
+          refutes_parsing(SymmetricEncryption::Header.new(iv: "1234567890123456").to_s.byteslice(0, 12))
+        end
+
+        it "the length of a field" do
+          refutes_parsing(SymmetricEncryption::Header.new(iv: "1234567890123456").to_s.byteslice(0, 7))
+        end
+
+        it "the chunk size" do
+          header = SymmetricEncryption::Header.new(iv: "1234567", chunk_size: 1024).to_s
+
+          refutes_parsing(header.byteslice(0, header.bytesize - 1))
+        end
+      end
+
+      # The key in a header is decrypted like any other value, so a key nested inside it would be
+      # decrypted in turn, as deep as the data goes, until the stack runs out.
+      it "refuses a key nested inside the encrypted key" do
+        nested = SymmetricEncryption::Header.new(key: "x" * 32).to_s
+        prefix = "#{SymmetricEncryption::Header::MAGIC_HEADER}#{SymmetricEncryption.cipher.version.chr}\x20".b
+        buffer = "#{prefix}#{[nested.bytesize].pack('v')}#{nested}#{'y' * 16}".b
+
+        error = assert_raises SymmetricEncryption::CipherError do
+          SymmetricEncryption::Header.new.parse(buffer)
+        end
+
+        assert_includes error.message, "key of its own"
+      end
+
       describe "with random_iv" do
         let :random_iv do
           true

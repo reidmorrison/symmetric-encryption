@@ -293,6 +293,31 @@ class AuthenticatedCipherTest < Minitest::Test
         assert_includes error.message, "not-a-cipher"
       end
 
+      # Encrypted data is random looking, so about one value in 2**32 begins with the same 4 bytes
+      # as a header. The module level api has to parse the header once, and not again on what
+      # follows it.
+      it "decrypts a value whose encrypted data begins with the magic header" do
+        iv        = OpenSSL::Random.random_bytes(12)
+        keystream = OpenSSL::Cipher.new("aes-256-gcm").encrypt
+        keystream.key = the_cipher.send(:key)
+        keystream.iv  = iv
+        prefix        = "#{SymmetricEncryption::Header::MAGIC_HEADER}\x02\x00".b
+        # Chosen so that it encrypts to the magic header followed by a version and no flags.
+        encrypts_to_prefix = prefix.bytes.zip(keystream.update("\x00".b * prefix.bytesize).bytes).map { |a, b| a ^ b }
+        value              = "#{encrypts_to_prefix.pack('C*')}and the rest of the value".b
+
+        header            = SymmetricEncryption::Header.new(version: the_cipher.version, iv: iv, authenticated: true)
+        openssl           = OpenSSL::Cipher.new("aes-256-gcm").encrypt
+        openssl.key       = the_cipher.send(:key)
+        openssl.iv        = iv
+        openssl.auth_data = header.auth_data
+        encrypted         = openssl.update(value) + openssl.final
+        header.auth_tag   = openssl.auth_tag(16)
+
+        assert encrypted.start_with?(SymmetricEncryption::Header::MAGIC_HEADER)
+        assert_equal value, SymmetricEncryption.decrypt(the_cipher.encode(header.to_s + encrypted)).b
+      end
+
       # Even one that encrypted it correctly, with an auth tag covering the name: OpenSSL also calls
       # ciphers authenticated that verify nothing outside TLS, such as `aes-256-cbc-hmac-sha256`.
       it "refuses a value whose header names another authenticated cipher" do
