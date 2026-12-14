@@ -245,6 +245,27 @@ class ChunkedStreamTest < Minitest::Test
         end
       end
 
+      # Cutting the stream at a chunk boundary leaves a shorter stream whose size, derived from
+      # the size of the file, would look genuine. Its last chunk was encrypted as a middle chunk.
+      describe "truncated at a chunk boundary" do
+        before do
+          buffer = File.binread(the_file_name)
+          File.binwrite(the_file_name, buffer.byteslice(0, parsed_header.header_bytes.bytesize + (2 * (the_chunk_size + 16))))
+        end
+
+        it "refuses to report its size" do
+          assert_raises(OpenSSL::Cipher::CipherError) do
+            SymmetricEncryption::Reader.open(the_file_name) { |file| file.seek(0, IO::SEEK_END) }
+          end
+        end
+
+        it "refuses to seek past its end" do
+          assert_raises(OpenSSL::Cipher::CipherError) do
+            SymmetricEncryption::Reader.open(the_file_name) { |file| file.seek(the_data.bytesize) }
+          end
+        end
+      end
+
       it "rejects an unknown whence" do
         SymmetricEncryption::Reader.open(the_file_name) do |file|
           assert_raises(ArgumentError) { file.seek(0, 99) }
@@ -314,6 +335,16 @@ class ChunkedStreamTest < Minitest::Test
         File.binwrite(the_file_name, buffer.byteslice(0, buffer.bytesize - 4))
 
         refutes_reading
+      end
+
+      # Every chunk removed leaves no chunk at all to fail its check, so running out of data before
+      # the last chunk has been verified has to be what fails.
+      it "detects a stream truncated to its header" do
+        write(the_data)
+        File.binwrite(the_file_name, File.binread(the_file_name).byteslice(0, parsed_header.header_bytes.bytesize))
+
+        refutes_reading
+        assert_raises(SymmetricEncryption::CipherError) { SymmetricEncryption::Reader.empty?(the_file_name) }
       end
 
       it "detects a changed header" do
@@ -446,6 +477,31 @@ class ChunkedStreamTest < Minitest::Test
           file.write("Hello World")
         end
       end
+    end
+
+    # A stream small enough to hold its auth tag in its header is decrypted whole, and none of it
+    # may be handed out before that tag has been verified, even to a caller that rescues the error.
+    it "hands out nothing from a stream that fails its check" do
+      io = StringIO.new
+      SymmetricEncryption::Writer.open(io, compress: false) { |file| file.write("transfer $100 to alice") }
+      encrypted = io.string.dup
+      reader    = SymmetricEncryption::Reader.new(StringIO.new(encrypted))
+      encrypted.setbyte(encrypted.bytesize - 3, encrypted.getbyte(encrypted.bytesize - 3) ^ 1)
+
+      assert_raises(OpenSSL::Cipher::CipherError) { reader.rewind }
+      assert_empty reader.read.to_s
+    end
+
+    # Every chunk's nonce holds only a 7 byte random prefix, which streams sharing one key would
+    # soon repeat, so every stream needs a key of its own.
+    it "refuses to write a stream without a random key" do
+      error = assert_raises ArgumentError do
+        SymmetricEncryption::Writer.open(the_file_name, random_key: false, random_iv: true) do |file|
+          file.write("Hello World")
+        end
+      end
+
+      assert_includes error.message, ":random_key"
     end
   end
 end

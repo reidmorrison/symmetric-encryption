@@ -209,9 +209,16 @@ This project adheres to [Semantic Versioning](http://semver.org/).
   header. Everything else is derived rather than stored, because a stored value is one an
   attacker can change. The nonce is `prefix || chunk number || last chunk`, so a chunk moved to
   another position, repeated, or taken from another stream fails its auth tag check, and so does
-  a truncated stream, because the chunk left at the end was encrypted as a middle chunk. Every
-  chunk is also authenticated against the bytes of the stream's header, which covers the version,
-  the compression flag, the chunk size and the encrypted key.
+  a truncated stream, because the chunk left at the end was encrypted as a middle chunk. A stream
+  cut down to its header has no chunk left to fail, so a chunked stream is only treated as having
+  ended once the chunk encrypted as the last one has been verified. Every chunk is also
+  authenticated against the bytes of the stream's header, which covers the version, the
+  compression flag, the chunk size and the encrypted key.
+
+  Every stream is encrypted with a key of its own, held in its header encrypted with the global
+  cipher, so `random_key: false` is refused for an authenticated cipher, as `random_iv: false`
+  is: the nonce of each chunk holds only a 7 byte random prefix, which streams sharing one key
+  would soon repeat.
 
   Streams encrypted with an unauthenticated cipher are written and read exactly as before, byte
   for byte, and `test/benchmark_streams.rb` measures that they are no slower.
@@ -221,12 +228,14 @@ This project adheres to [Semantic Versioning](http://semver.org/).
   against a nonce derived from where it sits in the stream, so the chunk holding an offset can be
   decrypted without decrypting anything before it. One chunk is read whatever the offset, and
   `IO::SEEK_END` derives the size of the decrypted stream from the size of the encrypted stream
-  rather than by reading it, so `seek(0, IO::SEEK_END)` followed by `pos` is how to ask how much
-  data a stream holds. Seeking to the end of a 25 MB file went from reading it twice to reading
-  nothing.
+  and its last chunk rather than by reading all of it, so `seek(0, IO::SEEK_END)` followed by
+  `pos` is how to ask how much data a stream holds. Seeking to the end of a 25 MB file went from
+  reading it twice to reading one chunk.
 
   The size of the encrypted stream is the one input here that no auth tag covers, and nothing is
-  trusted to it. A truncated stream leaves a chunk that was written as a middle chunk at the end,
+  trusted to it. Asking for the size, or seeking to or past the end, decrypts the last chunk as
+  the last one, so a stream cut short at a chunk boundary fails there rather than reporting a
+  smaller size. A truncated stream leaves a chunk that was written as a middle chunk at the end,
   so reading after a seek fails exactly as reading from the beginning does.
 
   Every other stream is a single cipher text that can only be decrypted from its beginning, and

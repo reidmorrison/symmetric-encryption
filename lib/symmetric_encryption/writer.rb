@@ -307,11 +307,12 @@ module SymmetricEncryption
     # * More than that is written as a chunked stream, and the header says so. See
     #   `SymmetricEncryption::ChunkedStream`.
     def initialize_authenticated(cipher, cipher_name:, compress:, random_key:, random_iv:, chunk_size:)
-      unless random_iv
+      unless random_key && random_iv
         raise(
           ArgumentError,
-          "An authenticated cipher needs a new iv for every stream, so :random_iv cannot be false. Re-using one " \
-          "iv across streams encrypted with the same key exposes the data and makes the auth tag forgeable."
+          "An authenticated cipher needs a new key and iv for every stream, so neither :random_key nor :random_iv " \
+          "can be false. The nonce of each chunk holds only a 7 byte random prefix, which streams sharing one key " \
+          "would soon repeat, and a repeated nonce exposes the data and makes the auth tag forgeable."
         )
       end
 
@@ -319,8 +320,7 @@ module SymmetricEncryption
       @stream_cipher_name = cipher_name || cipher.cipher_name
       @compress          = compress
       @chunk_size        = chunk_size
-      @stream_key        = random_key ? ::OpenSSL::Cipher.new(@stream_cipher_name).random_key : cipher.send(:key)
-      @random_key        = random_key
+      @stream_key        = ::OpenSSL::Cipher.new(@stream_cipher_name).random_key
       @buffer            = "".b
       @chunk_number      = 0
       @chunked_stream    = nil
@@ -353,7 +353,7 @@ module SymmetricEncryption
         version:       @cipher.version,
         compress:      @compress,
         cipher_name:   @stream_cipher_name == @cipher.cipher_name ? nil : @stream_cipher_name,
-        key:           (@stream_key if @random_key),
+        key:           @stream_key,
         authenticated: true
       )
 
@@ -390,7 +390,7 @@ module SymmetricEncryption
         version:     @cipher.version,
         compress:    @compress,
         cipher_name: @stream_cipher_name == @cipher.cipher_name ? nil : @stream_cipher_name,
-        key:         (@stream_key if @random_key),
+        key:         @stream_key,
         iv:          nonce_prefix,
         chunk_size:  @chunk_size
       )

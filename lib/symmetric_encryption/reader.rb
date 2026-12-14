@@ -462,8 +462,11 @@ module SymmetricEncryption
       openssl_cipher.auth_tag  = header.auth_tag
       openssl_cipher.auth_data = header.auth_data
 
-      @read_buffer << openssl_cipher.update(encrypted) unless encrypted.empty?
-      @read_buffer << openssl_cipher.final
+      # Held back until the auth tag has been verified by `final`, so that a caller who rescues the
+      # error and reads on is never handed data that failed its check.
+      decrypted = encrypted.empty? ? "".b : openssl_cipher.update(encrypted)
+      decrypted << openssl_cipher.final
+      @read_buffer << decrypted
     end
 
     # Read a block of data and append the decrypted data in the read buffer
