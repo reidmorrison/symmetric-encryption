@@ -1961,8 +1961,8 @@ end
 
 `Writer` and `Reader` encrypt and decrypt. They do not know about compression formats other than
 gzip, file formats, or where the file lives. The sister project
-[IOStreams](https://iostreams.reidmorrison.com/) does, and has direct support for Symmetric
-Encryption built in. Prefer it whenever encryption is one step among several.
+[IOStreams](https://iostreams.reidmorrison.com/) does, and reads and writes `.enc` files with this
+gem. Prefer it whenever encryption is one step among several.
 
 Add both gems to the `Gemfile`. IOStreams treats `symmetric-encryption` as a soft dependency and
 only loads it when a `.enc` file is read or written:
@@ -2005,6 +2005,77 @@ end
 IOStreams also handles PGP, Zip and BZip2, reads Excel spreadsheets, and reads and writes over
 SFTP and HTTP. See the [IOStreams tutorial](https://iostreams.reidmorrison.com/tutorial) and the
 [list of supported extensions](https://iostreams.reidmorrison.com/extensions).
+
+### Options of `.enc`
+
+Set them on the path with `option`. Writing takes the options of `Writer`, with the same defaults,
+and reading those of `Reader`:
+
+~~~ruby
+IOStreams.path("customers.csv.enc").option(:enc, compress: false, version: 6).write(csv)
+~~~
+
+| Option | Default | What it does |
+|---|---|---|
+| `compress` | `true` | Compresses the data before it is encrypted. Turn it off for data that is already compressed. |
+| `version` | the primary cipher | The version of the cipher that encrypts the data, or its random key. When reading, the version of the cipher that decrypts data without a header. |
+| `cipher_name` | the cipher of the version | The OpenSSL cipher that encrypts the data, with a random key and iv. |
+| `header` | `true` | Writes the header, which names the cipher's version and holds the random key and iv. Written whatever this says when one of them needs it. |
+| `random_key` | `true` | Encrypts with a key of its own, held in the header, encrypted by the cipher. |
+| `random_iv` | `true` | Encrypts with an iv of its own, held in the header. |
+| `chunk_size` | 64 KiB | The size of each chunk that an authenticated cipher, such as `aes-256-gcm`, encrypts and authenticates on its own. See [Choosing the chunk size](security.html#choosing-the-chunk-size). |
+| `buffer_size` | 16,384 | When reading, the number of bytes read from the file at a time. |
+
+A path shares one set of options between reading and writing, so that the same path can be
+written and then read back. Reading ignores the options that only apply to writing, such as
+`compress`, since the header records what they were, and writing ignores `buffer_size`. An option
+that neither takes raises `ArgumentError` as soon as it is set.
+
+### When a `.enc` file cannot be read
+
+The exception is this gem's own, so `rescue SymmetricEncryption::DecryptionError` still works.
+IOStreams also tags it with the kind of failure, so that it can be rescued the same way whatever
+format failed:
+
+* `IOStreams::Errors::MissingKey` when no cipher is configured, a `SymmetricEncryption::ConfigError`,
+  or the header names a version that no cipher has, a `SymmetricEncryption::UnknownVersionError`.
+* `IOStreams::Errors::Corrupt` when the data cannot be decrypted, a
+  `SymmetricEncryption::DecryptionError`: it is not encrypted, or it was damaged, cut short or
+  changed, or encrypted with another key under the same version. Also for compressed data that
+  cannot be decompressed, a `Zlib::Error`, which is how damage shows under a cipher that is not
+  authenticated, such as `aes-256-cbc`. Also for an empty file, an
+  `IOStreams::Errors::StreamFailure`, since the writer never leaves one unless writing failed part
+  way through, see [Who closes what](#who-closes-what).
+
+~~~ruby
+begin
+  IOStreams.path("customers.csv.enc").each(:hash) { |record| import(record) }
+rescue IOStreams::Errors::MissingKey
+  # Configure the key that encrypted it.
+rescue IOStreams::Errors::Corrupt
+  # Ask for the file again.
+end
+~~~
+
+An exception raised by the block itself is never tagged, even one from this gem, such as a
+`SymmetricEncryption::DecryptionError` from decrypting a value within the file.
+
+### Which version of IOStreams
+
+IOStreams v3.1 and later read and write `.enc` through `SymmetricEncryption::IOStreams::Format`,
+which this gem provides, so the options and failures above are this gem's own. Neither gem depends
+on the other: this gem only loads IOStreams when IOStreams asks for the format.
+
+IOStreams v3.0 has a copy of its own, which takes no `chunk_size`, and reports a file that v5
+cannot decrypt as `MissingKey`, see
+[Upgrading](upgrading.html#exceptions-have-classes-of-their-own). To read and write `.enc` with this
+gem's format under IOStreams v3.0, register it once both gems are loaded:
+
+~~~ruby
+IOStreams.register_extension(:enc, SymmetricEncryption::IOStreams::Format)
+~~~
+
+`SymmetricEncryption::IOStreams` needs IOStreams v3.0 or later, which needs Ruby 3.3 or later.
 
 Use `Writer` and `Reader` from this gem directly when encryption is all that is needed, when the
 encrypted data has no file name to infer a pipeline from, or when adding another dependency is not
@@ -3533,8 +3604,15 @@ own error.
 IOStreams 3.0 tells why it could not read a `.enc` file by rescuing
 `SymmetricEncryption::CipherError` first, which it reports as `IOStreams::Errors::MissingKey`. Under
 v5 that rescues every `SymmetricEncryption::DecryptionError` too, so a damaged `.enc` file is
-reported as `MissingKey` rather than `IOStreams::Errors::Corrupt` until IOStreams maps the new
-classes.
+reported as `MissingKey` rather than `IOStreams::Errors::Corrupt`. IOStreams 3.1 reads and writes
+`.enc` through this gem's own format, which reports each failure as what it is. Under IOStreams
+3.0, register that format in place of its copy, once both gems are loaded:
+
+~~~ruby
+IOStreams.register_extension(:enc, SymmetricEncryption::IOStreams::Format)
+~~~
+
+See [Streaming with IOStreams](files.html#which-version-of-iostreams).
 
 ### `SymmetricEncryption.cipher(version)` raises for an unknown version
 

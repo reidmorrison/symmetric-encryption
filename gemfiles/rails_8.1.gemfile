@@ -21,5 +21,6 @@ gem "simplecov", require: false
 gem "solargraph", require: false, platform: :ruby
 gem "highline"
 gem "aws-sdk-kms"
+gem "iostreams", ">= 3.0"
 
 gemspec path: "../"

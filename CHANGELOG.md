@@ -230,7 +230,8 @@ This project adheres to [Semantic Versioning](http://semver.org/).
   too: a loop that rescues it to skip values it cannot decrypt now skips every value when no key
   is configured. It will be removed in v6. IOStreams 3.0 reports a `.enc` file that cannot be
   decrypted as `MissingKey` rather than `Corrupt` under v5, since it takes every
-  `SymmetricEncryption::CipherError` for a missing key. See
+  `SymmetricEncryption::CipherError` for a missing key. IOStreams 3.1 reads `.enc` through this
+  gem's own format, see Added, which IOStreams 3.0 can be told to use. See
   [Upgrading](https://encryption.reidmorrison.com/upgrading.html#exceptions-have-classes-of-their-own).
 - `ReEncryptFiles#process_directory` no longer raises for a file it cannot re-encrypt. It names
   the file, goes on to the others, and returns the names of every file it could not re-encrypt. A
@@ -532,6 +533,19 @@ This project adheres to [Semantic Versioning](http://semver.org/).
   the abandoning, so code that hands Symmetric Encryption a stream that it does not own, as
   IOStreams does, had to do that itself. `Writer#abandon(close_stream: false)` does the same for a
   writer created with `new`.
+
+- `SymmetricEncryption::IOStreams::Format` reads and writes `.enc` files for
+  [IOStreams](https://iostreams.reidmorrison.com/), which IOStreams 3.1 and later use in place of
+  the copy they used to carry, so that the gem that encrypts the files decides what their options
+  are and what each failure means. Under v5, IOStreams 3.0's copy reports a file that cannot be
+  decrypted as a missing key. This format tags `UnknownVersionError` and `ConfigError` as
+  `IOStreams::Errors::MissingKey`, and `DecryptionError`, damaged compressed data and an empty
+  file as `IOStreams::Errors::Corrupt`, takes the options IOStreams 3.0 took with the same
+  defaults, adds `chunk_size`, and reads every file that IOStreams 3.0 wrote with v4.6. Register it
+  with `IOStreams.register_extension(:enc, SymmetricEncryption::IOStreams::Format)` to use it
+  under IOStreams 3.0. Neither gem depends on the other: requiring this one does not load
+  IOStreams. See
+  [Streaming with IOStreams](https://encryption.reidmorrison.com/files.html#streaming-with-iostreams).
 
 - The [Security Guide](https://encryption.reidmorrison.com/security.html#post-quantum-security)
   now says where Symmetric Encryption stands against quantum computers. AES with a 256 bit key

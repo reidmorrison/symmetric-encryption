@@ -16,6 +16,8 @@ module SymmetricEncryption
   autoload :Encoder,                "symmetric_encryption/encoder"
   autoload :Generator,              "symmetric_encryption/generator"
   autoload :Header,                 "symmetric_encryption/header"
+  # Only loaded when IOStreams asks for it, since it loads IOStreams, a soft dependency.
+  autoload :IOStreams,              "symmetric_encryption/io_streams"
   autoload :Key,                    "symmetric_encryption/key"
   autoload :Reader,                 "symmetric_encryption/reader"
   autoload :RSAKey,                 "symmetric_encryption/rsa_key"

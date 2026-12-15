@@ -244,8 +244,15 @@ own error.
 IOStreams 3.0 tells why it could not read a `.enc` file by rescuing
 `SymmetricEncryption::CipherError` first, which it reports as `IOStreams::Errors::MissingKey`. Under
 v5 that rescues every `SymmetricEncryption::DecryptionError` too, so a damaged `.enc` file is
-reported as `MissingKey` rather than `IOStreams::Errors::Corrupt` until IOStreams maps the new
-classes.
+reported as `MissingKey` rather than `IOStreams::Errors::Corrupt`. IOStreams 3.1 reads and writes
+`.enc` through this gem's own format, which reports each failure as what it is. Under IOStreams
+3.0, register that format in place of its copy, once both gems are loaded:
+
+~~~ruby
+IOStreams.register_extension(:enc, SymmetricEncryption::IOStreams::Format)
+~~~
+
+See [Streaming with IOStreams](files.html#which-version-of-iostreams).
 
 ### `SymmetricEncryption.cipher(version)` raises for an unknown version
 

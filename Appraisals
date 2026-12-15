@@ -5,6 +5,8 @@ appraise "rails_7.2" do
   gem "mongoid", "~> 8.1.0"
   # Rails 7.2 and 8.0 pass quirks_mode to JSON.generate, which json 3 rejects.
   gem "json", "< 3"
+  # CI runs this appraisal on Ruby 3.2, and IOStreams v3 needs Ruby 3.3 or later.
+  remove_gem "iostreams"
 end
 
 appraise "rails_8.0" do
