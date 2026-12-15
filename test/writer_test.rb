@@ -715,6 +715,35 @@ class WriterTest < Minitest::Test
         writer.close(false)
       end
 
+      it "skips a stream beneath it that has no flush" do
+        stream = Object.new
+        stream.define_singleton_method(:write, &:bytesize)
+        writer = SymmetricEncryption::Writer.new(stream)
+
+        assert_same writer, writer.flush
+      end
+
+      it "returns the stream that .open yields when compressing, which is a Zlib::GzipWriter" do
+        stream = StringIO.new(+"".b)
+        SymmetricEncryption::Writer.open(stream, close_stream: false) do |file|
+          assert_kind_of Zlib::GzipWriter, file
+          assert_same file, file.flush
+        end
+      end
+
+      # MRI's Zlib::GzipWriter raises Zlib::BufError for it, which would abandon the stream.
+      it "flushes twice in a row with nothing written between, when compressing" do
+        stream = StringIO.new(+"".b)
+        SymmetricEncryption::Writer.open(stream, close_stream: false) do |file|
+          file.write("0,Jill\n")
+          file.flush
+          file.flush
+          file.write("1,Jack\n")
+        end
+
+        assert_equal "0,Jill\n1,Jack\n", SymmetricEncryption::Reader.read(StringIO.new(stream.string))
+      end
+
       it "returns the writer that .open yields without compressing" do
         stream = StringIO.new(+"".b)
         SymmetricEncryption::Writer.open(stream, compress: false, close_stream: false) do |file|

@@ -245,9 +245,10 @@ module SymmetricEncryption
     #  Needed by XLS gem
     #
     # Returns [SymmetricEncryption::Reader] self, as IO#flush returns the IO, never the stream beneath
-    # it, which would read the encrypted data, and move it on without this reader knowing.
+    # it, which would read the encrypted data, and move it on without this reader knowing. Skips a
+    # stream beneath it that has no `#flush`.
     def flush
-      tap { @ios.flush }
+      tap { @ios.flush if @ios.respond_to?(:flush) }
     end
 
     # Returns [Integer] the size of the underlying encrypted stream, header included.

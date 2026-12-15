@@ -36,6 +36,19 @@ class IOStreamsWriterTest < Minitest::Test
       end
 
       [true, false].each do |compress|
+        it "yields a stream that flushes twice in a row and returns itself, with compress: #{compress}" do
+          output = StringIO.new(+"".b)
+          writer.stream(output, compress: compress) do |io|
+            io.write("id,")
+
+            assert_same io, io.flush
+            assert_same io, io.flush
+            io.write("name\n")
+          end
+
+          assert_equal "id,name\n", decrypt(output.string)
+        end
+
         it "yields a stream that takes #write and #<<, with compress: #{compress}" do
           output = StringIO.new(+"".b)
           writer.stream(output, compress: compress) do |io|

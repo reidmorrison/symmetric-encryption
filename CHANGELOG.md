@@ -648,6 +648,13 @@ This project adheres to [Semantic Versioning](http://semver.org/).
   beneath it. `Writer#flush` now returns the writer, as `IO#flush` returns the `IO`, and
   `Reader#flush` returns the reader, where it returned the stream beneath it, which read the
   encrypted data.
+- `flush` raised in two more ways. `Writer#flush` and `Reader#flush` raised `NoMethodError` for a
+  stream beneath them that has no `flush`, such as one that writes a zip file; they now skip it.
+  The `Zlib::GzipWriter` that `Writer.open` yields when it compresses, the default, raised
+  `Zlib::BufError` on MRI for a second flush with nothing written since the first, which abandoned
+  the stream, and returned nil on JRuby. `Writer.open` now yields a `Zlib::GzipWriter` whose
+  `flush` does nothing then, as zlib documents that error as not fatal, and returns the stream on
+  every platform, as `IO#flush` returns the `IO`.
 - `Writer.open` and `Reader.open` left open the file they had opened from a file name when they
   failed before handing over the writer or reader, for example on a `version:` that is not
   configured, a chunk size that cannot be used, a misspelt keyword, or a file encrypted with a key
