@@ -464,7 +464,9 @@ module SymmetricEncryption
       # `to_s` writes out below, including the encrypted key.
       openssl_cipher.auth_data = header.auth_data
 
-      encrypted = openssl_cipher.update(@buffer)
+      # Nothing to encrypt for an empty stream, which JRuby's OpenSSL refuses to be given, unlike
+      # MRI's. `final` still produces the auth tag, which covers the header.
+      encrypted = @buffer.empty? ? "".b : openssl_cipher.update(@buffer)
       encrypted << openssl_cipher.final
       header.auth_tag = openssl_cipher.auth_tag(Header::AUTH_TAG_SIZE)
 
