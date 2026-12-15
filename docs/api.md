@@ -18,7 +18,8 @@ Reference for the methods this gem exposes. For a walk through of how to use the
 
 ~~~ruby
 SymmetricEncryption.encrypt(value, random_iv: SymmetricEncryption.randomize_iv?, compress: false,
-                            type: :string, version: nil, header: nil)
+                            type: :string, version: nil,
+                            header: SymmetricEncryption.cipher(version).always_add_header)
 ~~~
 
 Encrypts the supplied value and encodes the result.
@@ -33,14 +34,14 @@ returns raw binary. Returns `nil` when the value is `nil`, and `""` when it is a
 | `compress` | Compress before encrypting. Worth it only for large values. Default: `false` |
 | `type` | The type of the value being encrypted. One of `SymmetricEncryption::COERCION_TYPES`. Default: `:string` |
 | `version` | Encrypt with the configured cipher that has this version, rather than the primary one. The version is written into the header, so nothing is needed when decrypting. Default: the primary cipher. |
-| `header` | Whether to add the header. Default: the cipher's `always_add_header`, itself `true`. |
+| `header` | Whether to add the header. Default: the cipher's `always_add_header`, itself `true`. Passing `nil` turns the header off, as `false` does. |
 
 A header is added regardless of `header:` whenever it is needed to decrypt the value again: when
 `random_iv` or `compress` is true, or when the cipher is an authenticated one.
 
 ~~~ruby
 SymmetricEncryption.encrypt("Hello World")
-# => "QEVuQwAANIuPIXv/ii1IP1dF6T0NpQ=="
+# => "QEVuQwFIDAAdKZl6fo6G+hNVjI8QAD125lrvVOg8vZ50gzdBR/Zc4MHh5hKU7U6jEw=="
 
 SymmetricEncryption.encrypt(21, type: :integer)
 SymmetricEncryption.encrypt("Hello World", random_iv: true, compress: true)
@@ -54,9 +55,13 @@ An encrypted value is longer than its input. Base64 expands by roughly a third, 
 |---|---|
 | Header only | 6 bytes |
 | With a random IV, `aes-256-cbc` | 24 bytes |
+| Every value, `aes-256-gcm` | 38 bytes |
 
 `random_iv: true` adds 2 bytes for the length plus the initialization vector itself, which is 16
-bytes for `aes-256-cbc`. An encrypted key or cipher name in the header adds more again.
+bytes for `aes-256-cbc`. An `aes-256-gcm` value always carries a 12 byte initialization vector and
+a 16 byte auth tag, each with its 2 byte length, whatever `random_iv` and `header` say, but its
+encrypted data is not padded, whereas `aes-256-cbc` pads it to a multiple of 16 bytes. An
+encrypted key or cipher name in the header adds more again.
 
 ## SymmetricEncryption.decrypt
 
@@ -75,8 +80,12 @@ it is an empty string.
 | `version` | Which cipher to decrypt with, for a value that has **no header**. Ignored when the value has one, since the header names its own version. |
 | `type` | The type the value was encrypted as. Must match what was supplied to `encrypt`. Default: `:string` |
 
-Raises `OpenSSL::Cipher::CipherError` when the value cannot be decrypted, and
-`SymmetricEncryption::CipherError` when no configured cipher has the version the header asks for.
+Raises `OpenSSL::Cipher::CipherError` when the value cannot be decrypted, which under an
+authenticated cipher includes a value whose auth tag does not match. Raises
+`SymmetricEncryption::CipherError` when the header cannot be used: it is damaged, it names a
+version that no configured cipher has, or it disagrees with the cipher about authentication, such
+as a value with no header or no auth tag under `aes-256-gcm`, or one with an auth tag under
+`aes-256-cbc`. Rescue both to handle any value that cannot be decrypted, as `try_decrypt` does.
 
 **Decryption never falls back to another cipher when one fails.** Decrypting with the wrong key can
 quietly succeed and return meaningless data, so a failure is reported rather than guessed at.
@@ -93,7 +102,7 @@ Intended for configuration files that hold passwords for several environments, w
 environment holds the key for only one of them:
 
 ~~~yaml
-password: <%= SymmetricEncryption.try_decrypt("QEVuQwJAEACOYREfF1cAXU0B...") %>
+password: <%= SymmetricEncryption.try_decrypt("QEVuQwFIDABejQxDgdzufIQI...") %>
 ~~~
 
 The value it returns should not be relied upon, since it is possible to decrypt data with the wrong
@@ -109,7 +118,7 @@ Returns whether the value was encrypted by this library, by looking for the head
 attempt to decrypt, so it is cheap and does not need the right key.
 
 ~~~ruby
-SymmetricEncryption.encrypted?("QEVuQwAANIuPIXv/ii1IP1dF6T0NpQ==")
+SymmetricEncryption.encrypted?("QEVuQwFIDAAdKZl6fo6G+hNVjI8QAD125lrvVOg8vZ50gzdBR/Zc4MHh5hKU7U6jEw==")
 # => true
 SymmetricEncryption.encrypted?("Hello World")
 # => false
@@ -137,7 +146,14 @@ end
 
 Everything encrypted or decrypted inside the block uses that cipher, including Active Record
 attributes, Mongoid fields, files and streams. The configured ciphers are still searched when
-decrypting, so data encrypted before the block is still readable inside it.
+decrypting, so data encrypted before the block is still readable inside it, as long as the block's
+ciphers have versions of their own. A version is looked up among the block's ciphers first. A
+value with no header is decrypted with the block's cipher unless a `version:` or a
+`select_cipher` block names another. Only a cipher that is not authenticated, such as
+`aes-256-cbc`, writes one, when it encrypts without a random initialization vector or
+compression, and either under `always_add_header: false` or when asked for `header: false`.
+Every value is decoded with the block's cipher's `encoding`, so a value in an encoding it cannot
+decode is not readable inside the block.
 
 Fibers started inside the block, which includes Enumerators, inherit the scope. Threads do not,
 whether they were started inside the block or before it, so handing work to another thread or a

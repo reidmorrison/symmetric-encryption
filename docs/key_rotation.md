@@ -23,8 +23,11 @@ is being used to encrypt new values.
 The active key is the first key in the list in `symmetric-encryption.yml`. Other keys are only used to decrypt
 values that were encrypted with those keys.
 
-Encryption keys are secured (encrypted) using a Key Encryption Key (RSA Private key). New keys are secured using the
-same Key Encryption Key, so that multiple encryption keys can be secured at the same time.
+Outside development and test, which hold their key in the configuration file, the key that encrypts data is
+never stored in the clear. With the file keystore, every new key comes with key encrypting
+keys of its own, and is written to two new key files, `.encrypted_key` and `.kekek`, next to the current ones. With
+AWS KMS or Google Cloud KMS, the new key is encrypted by the master key held in the cloud. See
+[Configuration](configuration.html#keystores).
 
 
 ## Recommended steps
@@ -33,7 +36,7 @@ Below are the recommended steps to perform "hot" key rotation, so that the encry
 requiring system downtime or maintenance window.
 
 The steps can be reduced if they are being performed during a maintenance window. In this case do not supply
-the `--deploy` option below so that new key will be active immediately, and skip step 4 below.
+the `--rolling-deploy` option below so that the new key is active immediately, and skip step 4 below.
 
 ## Step 1: Add the new key as secondary key
 
@@ -46,8 +49,7 @@ To avoid this race-condition add the new key as the second key in the configurat
 file. That way it will continue decrypting using the current key, but can also
 decrypt with the new key during the rolling deploy.
 
-For example, with Symmetric Encryption v4, use the command line interface to update the config file 
-and generate the new keys:
+Use the command line interface to update the config file and generate the new keys:
 
     symmetric-encryption --rotate-keys --rolling-deploy  --app-name my_app
 
@@ -80,12 +82,14 @@ version, which gives it a header:
 
 `--re-encrypt`, in Step 2, finds only values that already have a header, so it does not cover these.
 
-Copy the key file to every server in that particular environment that runs the application or uses Symmetric Encryption.
+Copy the new key files to every server in that particular environment that runs the application or uses Symmetric
+Encryption. With the file keystore there are two for each environment, the `.encrypted_key` file and the `.kekek`
+file, and both are needed.
 
 If the keys for multiple environments are generated above, then move the relevant key files to the servers for that environment.
 
 New key files are written alongside the current ones, wherever the configuration file says they are. Supply
-`--key-path` to write them somewhere else. By default the key files are located in `/etc/symmetric-encryption`.
+`--key-path` to write them somewhere else.
 
     
 ## Step 2: Re-encrypt all passwords in the source repository
@@ -96,11 +100,11 @@ other encrypted values.
 
 Since the new key is the secondary key, its version must be supplied when re-encrypting.
 
-For example, with Symmetric Encryption v4, re-encrypt yaml files:
+For example, to re-encrypt yaml files:
 
-    symmetric-encryption --re-encrypt --key-version 5
+    symmetric-encryption --re-encrypt --key-version 2
     
-Where key-version `5` above must be the version of the new key generated above.
+Where key-version `2` above must be the version of the new key generated above.
 
 Note:
 * Since the keys for each environment are different, the above step must be run in each
@@ -130,38 +134,83 @@ Restart the application so that it will encrypt using the new encryption key.
 For PCI Compliance it is necessary to re-encrypt old data with the new key and
 then to destroy the old key so that it cannot be used again.
 
-The sister project [RocketJob](https://rocketjob.reidmorrison.com) comes with a batch job to re-encrypt
-all the data in a relational database for you. Uses multiple workers concurrently to spread the load, 
-and is capable of re-encrypting terabytes of data. With built-in throttling mechanisms to allow
-re-encryption to continue while live traffic is being processed.
-
-To kick off the re-encryption job, run this from the console or via a migration:
+Re-encrypt the attributes of each model by reading each row and writing its values back through
+the model, once the new key is active:
 
 ~~~ruby
-RocketJob::Jobs::ReEncrypt::RelationalJob.start
-~~~
-    
-A job is created for every database table that contains a column starting with `encrypted_`.
-The job is throttled in 2 ways:
-* Only one job instance is permitted to run at a time.
-* For each job at most 100 workers will work on that table at a time.
+Person.unscoped.in_batches do |batch|
+  batch.ids.each do |id|
+    Person.transaction do
+      person = Person.unscoped.lock.find_by(id: id)
+      next unless person # Deleted since its id was read
 
-Both of the above throttle are configurable and can be tuned for your environment,
-by modifying the values below:
+      Person.unscoped.where(id: id).update_all(ssn: person.ssn, email: person.email)
+    end
+  end
+end
+~~~
+
+* `update_all` writes every value it is given, whether or not it has changed, and each attribute
+  encrypts it with the active key and with the options it was declared with, so an attribute
+  declared with `random_iv: false` can still be queried afterwards and a compressed one stays
+  compressed. It skips validations, callbacks and `updated_at`. A plain `save` does not
+  re-encrypt anything, since it only writes the attributes that have changed.
+* Each row is read again, locked, in the transaction that writes it back. Otherwise a change that
+  the application saves while the loop runs could be overwritten with the value read before it.
+  `with_lock` would do the same, but raises for a record that an `after_initialize` callback has
+  changed.
+* `unscoped` takes in the rows that a `default_scope` hides, such as soft deleted ones, including
+  one declared with `all_queries: true`. Left on the old key, they become unreadable once it is
+  destroyed.
+* List every encrypted attribute of every model. An attribute declared with `version:` keeps
+  encrypting with that version, so it stays on the old key until its declaration names the new one.
+
+Before removing the old key in Step 7, check that nothing is still encrypted with it. Read the
+columns as they are stored, a batch at a time, since reading them through the model would decrypt
+them:
 
 ~~~ruby
-RocketJob::Jobs::ReEncrypt::RelationalJob.throttle_running_jobs   = 1
-RocketJob::Jobs::ReEncrypt::RelationalJob.throttle_running_slices = 100
+# 2 is the new key's version.
+%w[ssn email].each do |column|
+  left = 0
+  Person.unscoped.in_batches do |batch|
+    Person.connection.select_values(batch.select(column).to_sql).each do |value|
+      next if value.nil? || value.empty?
+
+      left += 1 unless SymmetricEncryption.header(value)&.version == 2
+    end
+  end
+  puts "people.#{column}: #{left} values not yet encrypted with the new key"
+end
 ~~~
 
-Custom throttles can be added to the jobs, for example to throttle based on database slave delay, etc.
+**An attribute that is queried only finds what has been re-encrypted.** The value that `where`
+looks up is encrypted with the active key, so between activating the new key in Step 4 and
+re-encrypting, `where(email: "...")` misses every value still encrypted with the old one.
+Re-encrypt the attributes declared with `random_iv: false` straight after activating the key. A
+lookup that cannot miss anything in the meantime can search for the value as each key encrypts it,
+in SQL of its own, since `where` with a Hash would encrypt the values a second time. Pass the
+value as the attribute would cast it, and the attribute's own `type:` and `compress:` if it
+declares them:
+
+~~~ruby
+# 2 is the new key's version, and 1 the old key's.
+encrypted = [2, 1].map { |version| SymmetricEncryption.encrypt(email, random_iv: false, version: version) }
+Person.where("email IN (?)", encrypted)
+~~~
+
+The sister project [RocketJob](https://rocketjob.reidmorrison.com) has a batch job that re-encrypts a
+whole relational database across many workers, `RocketJob::Jobs::ReEncrypt::RelationalJob`. It only
+finds columns whose names start with `encrypted_`, which is how the `attr_encrypted` of earlier
+versions named them, so it does not see attributes declared with the `:encrypted` type, whose
+column has the attribute's own name.
 
 ## Step 6: Re-encrypting Files
 
 Remember to re-encrypt any files on disk that were encrypted with Symmetric Encryption
 if they need to be kept after the old encryption key has been destroyed.
 
-For example, with Symmetric Encryption v4, re-encrypt files:
+For example, to re-encrypt files:
 
     symmetric-encryption --re-encrypt "/export/**/*"
     
@@ -183,6 +232,7 @@ then re-encrypt that data too.
 Once sufficient time has passed and you are 100% certain that there is no data
 around that is still encrypted with the old key, wipe the old key from all the production
 servers.
+
 ## Using more than one key at a time
 
 The same versioning that makes rotation work also makes it possible to encrypt different data with
@@ -261,7 +311,7 @@ class Customer < ActiveRecord::Base
     @cipher ||= SymmetricEncryption::Cipher.new(
       key:         encryption_key,
       cipher_name: "aes-256-gcm",
-      version:     1
+      version:     200
     )
   end
 end
@@ -274,7 +324,13 @@ end
 Everything encrypted or decrypted inside the block uses that customer's key: Active Record
 attributes, Mongoid fields, files and streams alike. Data encrypted with the configured ciphers
 is still readable inside the block, so a customer key does not cut the application off from
-everything else it encrypted.
+everything else it encrypted, with two exceptions. A value with no header is decrypted with the
+customer's key, unless a `version:` or a `select_cipher` block names another. Only a cipher that
+is not authenticated, such as `aes-256-cbc`, writes one, when it encrypts without a random
+initialization vector or compression, and either under `always_add_header: false` or when asked
+for `header: false`.
+And every value is decoded with the customer cipher's `encoding` before its header is read, so
+the values the configured ciphers wrote have to be in an encoding it can decode.
 
 In a Rails application the natural place for it is around the request:
 
@@ -291,7 +347,12 @@ end
 ~~~
 
 Because the key is chosen by what is in scope rather than by what is in the data, versions no
-longer have to be unique across customers. Two customers can both use version 1.
+longer have to be unique across customers. Two customers can both use version 200.
+
+They do have to differ from the versions of the ciphers in `symmetric-encryption.yml`. Inside the
+block a version is looked up among the block's ciphers first, so a customer key that shares a
+version with a configured cipher is used to decrypt the data that the configured cipher encrypted.
+Keep the two apart, here by starting customer keys at 200.
 
 #### Use an authenticated cipher
 
@@ -315,7 +376,10 @@ See [Security](security.html).
 #### Rotating a customer's key
 
 Supply the previous key so that data encrypted with it is still readable while new data is
-encrypted with the new one:
+encrypted with the new one. Give the new key a version of its own, such as 201 after 200: a value
+is decrypted by the first of the block's ciphers with the version in its header, so if both keys
+had the same version, data encrypted with the old key would be decrypted with the new one, and
+fail.
 
 ~~~ruby
 SymmetricEncryption.with_cipher(customer.cipher, secondary_ciphers: [customer.previous_cipher]) do

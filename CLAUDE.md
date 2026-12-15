@@ -40,6 +40,12 @@ Two groups of tests skip themselves rather than fail, so watch the run count:
 
 In CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)), Rubocop is a separate single job rather than another matrix entry, since its result does not depend on the Rails version.
 
+A third job loads the gem from [test/standalone/Gemfile](test/standalone/Gemfile), which holds nothing but the gemspec, and runs [test/standalone/smoke.rb](test/standalone/smoke.rb). Every appraisal brings in Rails, which declares libraries such as `base64` and `bigdecimal` itself, so only this job notices when the gemspec leaves out a library that Ruby no longer loads by default. Neither `rake test`'s `*_test.rb` pattern nor `bundle exec rake` runs it, so run it yourself after changing the gemspec, or when lib starts using another library, whether through a new `require` or a constant such as `FileUtils` or `Logger`:
+
+```bash
+BUNDLE_GEMFILE=test/standalone/Gemfile bundle exec ruby test/standalone/smoke.rb
+```
+
 ## Architecture
 
 ### Entry points

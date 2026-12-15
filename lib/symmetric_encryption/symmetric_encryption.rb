@@ -31,9 +31,9 @@ module SymmetricEncryption
   # Example: For testing purposes the following test cipher can be used:
   #
   #   SymmetricEncryption.cipher = SymmetricEncryption::Cipher.new(
-  #     key:    '1234567890ABCDEF',
-  #     iv:     '1234567890ABCDEF',
-  #     cipher: 'aes-128-cbc'
+  #     key:         "1234567890ABCDEF1234567890ABCDEF",
+  #     iv:          "1234567890AB",
+  #     cipher_name: "aes-256-gcm"
   #   )
   def self.cipher=(cipher)
     unless cipher.nil? || (cipher.respond_to?(:encrypt) && cipher.respond_to?(:decrypt))

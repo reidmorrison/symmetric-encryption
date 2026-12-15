@@ -1,4 +1,5 @@
 require "erb"
+require "fileutils"
 require "yaml"
 module SymmetricEncryption
   class Config

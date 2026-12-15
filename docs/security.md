@@ -27,19 +27,31 @@ who can write to the encrypted value can change it, and the value that comes bac
 
 An authenticated cipher, `aes-256-gcm`, produces an auth tag along with the encrypted data. The
 tag is checked when the value is decrypted, and decryption fails if anything at all has changed.
+It is chosen by the `cipher_name` of a cipher entry, whichever keystore holds its key:
 
 ~~~yaml
 production:
   ciphers:
-    - key_filename:       /etc/symmetric-encryption/production_v2.key
-      cipher_name:        aes-256-gcm
-      version:            2
-      encoding:           :base64strict
-      always_add_header:  true
+  - keystore: :file
+    cipher_name: aes-256-gcm
+    version: 2
+    key_filename: "/home/deploy/.symmetric-encryption/my_app_production_v2.encrypted_key"
+    iv: !binary |-
+      8grdvwteP4dqJ3hf
+    key_encrypting_key:
+      encrypted_key: !binary |-
+        uNk0OGKv6pCBFI8nIjvsJ3TY4YuIPIzcmd7BKwQm7r0Zo/+HE3ADjYPXVBOlgtwJ
+      iv: !binary |-
+        ow0EZR31zOQqZzOV
       key_encrypting_key:
-        aws:
-          master_key_alias: alias/symmetric-encryption/production
+        key_filename: "/home/deploy/.symmetric-encryption/my_app_production_v2.kekek"
+        iv: !binary |-
+          55s1irP/Ryyuf/Q/
 ~~~
+
+`symmetric-encryption --generate` writes an entry like this one for every environment, and
+`symmetric-encryption --rotate-keys --cipher-name aes-256-gcm` adds one to an existing
+configuration. See [Key Rotation](key_rotation.html).
 
 Nothing else changes. `SymmetricEncryption.encrypt` and `attribute :ssn, :encrypted` behave
 exactly as before:
@@ -96,11 +108,22 @@ secondary. Re-encrypt the older data with the authenticated cipher, see
 [Key rotation](key_rotation.html), and then remove the `aes-256-cbc` cipher from the
 configuration.
 
-## Encrypted values are always larger
+## How much larger encrypted values are
 
 An authenticated value always carries a header, whatever `always_add_header` is set to, because
-that is where the auth tag lives. Expect roughly 30 bytes more per value than `aes-256-cbc` with
-no header: 6 bytes of header, 2 + 12 bytes of initialization vector, and 2 + 16 bytes of auth tag.
+that is where the auth tag lives. The header is 38 bytes: 6 bytes of header, 2 + 12 bytes of
+initialization vector, and 2 + 16 bytes of auth tag. The encrypted data is the same length as the
+data, with no padding.
+
+Compared with `aes-256-cbc` that comes to:
+
+| An `aes-256-cbc` value | An `aes-256-gcm` value is |
+|---|---|
+| With a random initialization vector, the default for an encrypted Active Record attribute | 2 bytes smaller to 13 bytes larger |
+| With a header but no random initialization vector | 16 to 31 bytes larger |
+| With no header | 22 to 37 bytes larger |
+
+Base64 encoding adds a third to each of those.
 
 ## Values that have to be queried
 
@@ -112,8 +135,11 @@ class User < ActiveRecord::Base
   attribute :api_key, :encrypted, random_iv: false
 end
 
-User.where(api_key: SymmetricEncryption.encrypt("secret", random_iv: false))
+User.where(api_key: "secret")
 ~~~
+
+The attribute encrypts the value it is given to look up, so pass `where` the plain value. Encrypting
+it first would encrypt it twice, and find nothing.
 
 This works with `aes-256-gcm`, but it does not work the way it does for `aes-256-cbc`. Re-using
 one initialization vector across different values is far more damaging for an authenticated
@@ -123,7 +149,9 @@ after any compression, rather than taken from the configuration. The same value 
 to the same result, which is what makes the query work, and two different values never share an
 initialization vector.
 
-A configured `iv:` is therefore ignored by an authenticated cipher. Every value gets its own.
+A configured `iv:` is therefore ignored by an authenticated cipher. Every value gets its own. The
+configured one still has to be 12 bytes long, since every `iv` is checked when the configuration
+is loaded.
 
 A compressed value only encrypts to the same result while zlib compresses it to the same bytes,
 with `aes-256-cbc` as much as with `aes-256-gcm`. A host whose zlib differs, such as one built on
@@ -397,7 +425,7 @@ the required fields, or that the entire file is unreadable (not plain text)
 the request parameters written to the Rails logs.
 * Include `SymmetricEncryption::ActiveRecord::ExcludeFromJson` in a model to keep its encrypted
 attributes out of `as_json`, and therefore out of any API response rendered from the model.
-* See the [Frameworks Guide](rails.html) for both.
+* See [Rails](rails.html) for both.
 * Anywhere else that a decrypted value is written out is outside the scope of Symmetric Encryption.
     * Use features built into Rails to filter logged PII fields.
 
@@ -409,12 +437,23 @@ Review the `production` environment setting in the file `symmetric-encryption.ym
 * `ciphers` is the list of encryption keys active in that environment.
   * The first item in the list is the key being used to encrypt data.
   * Subsequent items, each with their own version number, are used to decrypt older data.
-  * `key_encrypting_key` is the `key-encrypting key`.
-    * Usually a 2048 bit RSA private key.
-* `key_filename` is the file name of the `data-encrypting key`.
-  * This file was encrypted using the RSA public key contained in the `key-encrypting key` above. 
-* `cipher_name` is the encryption algorithm and block cipher in use.
-  * For example: `aes-256-cbc`, specifies AES 256 bit encryption and uses the CBC block cipher.
+  * `key_encrypting_key` is the `key-encrypting key`. It uses the same cipher as the
+    `data-encrypting key`. Where it is held depends on the keystore:
+    * The file keystore holds it in the configuration file encrypted with a third key, which is in
+      the `.kekek` file that its own `key_filename` names.
+    * The environment and Heroku keystores, and an `encrypted_key` held in the configuration file
+      itself, hold it in the configuration file unencrypted, as its `key` and `iv`. Anyone who can
+      read the configuration file has the `key-encrypting key`, so protect the file as key
+      material.
+    * The AWS KMS and Google Cloud KMS keystores have no `key_encrypting_key` entry. The
+      `key-encrypting key` is the master key, which never leaves the cloud.
+    * A configuration written before v4 can still name a `private_rsa_key`, an RSA
+      `key-encrypting key`.
+* `key_filename` is the file name of the `data-encrypting key`, for the file keystore.
+  * This file was encrypted using the `key-encrypting key` above.
+* `cipher_name` is the encryption algorithm and mode in use.
+  * For example: `aes-256-gcm` specifies AES 256 bit encryption in GCM mode, which also detects any
+    change to the encrypted data.
 * `encoding` specifies how the encrypted data is encoded into a text form for storage.
   * For example:  `base64strict` specifies Base 64 encoding without the trailing newline.
   
@@ -432,8 +471,8 @@ does _not_ also have access to the `key-encrypting key`.
 
 3.5.3a
 
-* The `key-encrypting key` uses RSA 2048 bit encryption and therefore exceeds the strength
-  of the `data-encrypting key`.
+* The `key-encrypting key` uses the same cipher and key length as the `data-encrypting key`, so it
+  is at least as strong. With AWS KMS or Google Cloud KMS it is the master key held there.
 * The `data-encrypting key` is always encrypted with the `key-encrypting key`.
 * The `data-encrypting key` must be placed on the system directly by a system administrator
   and must _not_ be included in the source code, or the source control repository.
@@ -445,8 +484,8 @@ does _not_ also have access to the `key-encrypting key`.
 
 3.5.3c
 
-* The `key-encrypting key` uses RSA 2048 bit encryption and therefore exceeds the strength
-  of the `data-encrypting key`.
+* The `key-encrypting key` uses the same cipher and key length as the `data-encrypting key`, so it
+  is at least as strong. With AWS KMS or Google Cloud KMS it is the master key held there.
 * The `data-encrypting key` is always encrypted with the `key-encrypting key`.
 * The `data-encrypting key` must be placed on the system directly by a system administrator
   and must _not_ be included in the source code, or the source control repository.

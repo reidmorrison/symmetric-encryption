@@ -21,6 +21,10 @@ Gem::Specification.new do |s|
   s.required_ruby_version = ">= 3.2"
   s.bindir                = "bin"
   s.executables           = ["symmetric-encryption"]
+  # Default gems until Ruby 3.4 made them bundled gems, which a bundle only loads when they are
+  # declared. Rails declares both, so only an application without it notices.
+  s.add_dependency "base64"
+  s.add_dependency "bigdecimal"
   s.add_dependency "coercible", "~> 1.0"
   s.metadata = {
     "bug_tracker_uri"       => "https://github.com/reidmorrison/symmetric-encryption/issues",

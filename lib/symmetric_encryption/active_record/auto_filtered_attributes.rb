@@ -22,7 +22,7 @@ module SymmetricEncryption
     # no model can be missed because of when it was loaded. The one consequence, which Active Record
     # shares: `filter_attributes +=` copies the list inherited from `ActiveRecord::Base`, so a model
     # declared before Rails has added `config.filter_parameters` to that list does not pick them up.
-    # See the Frameworks Guide.
+    # See the Rails guide.
     #
     # Filtering applies to `inspect` and to logging only, which is as far as Active Record itself
     # goes. It does _not_ remove the attribute from `as_json`, since an encrypted attribute that is

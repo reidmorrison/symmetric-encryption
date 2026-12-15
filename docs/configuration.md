@@ -27,7 +27,7 @@ Start at Step 1 and stop when your setup works. Most applications never get past
 gem "symmetric-encryption"
 ~~~
 
-In Rails, add it *after* the rails gems. Then:
+Then:
 
 ~~~
 bundle install
@@ -45,16 +45,16 @@ New configuration file created at: config/symmetric-encryption.yml
 
 Useful options:
 
-* `--app-name NAME` — used in key file names and environment variable names. In Rails, use the
+* `--app-name NAME`: used in key file names and environment variable names. In Rails, use the
   application name, lowercase. Default: `symmetric-encryption`
-* `--environments LIST` — comma separated. Default: `development,test,release,production`
-* `--key-path PATH` — where key files are written. Default: `~/.symmetric-encryption`
-* `--keystore NAME` — one of `file`, `environment`, `heroku`, `aws`, `gcp`. Default: `file`
-* `--cipher-name NAME` — Default: `aes-256-gcm`, which is authenticated: it detects any change
+* `--environments LIST`: comma separated. Default: `development,test,release,production`
+* `--key-path PATH`: where key files are written. Default: `~/.symmetric-encryption`
+* `--keystore NAME`: one of `file`, `environment`, `heroku`, `aws`, `gcp`. Default: `file`
+* `--cipher-name NAME`: the cipher of the new keys. Default: `aes-256-gcm`, which is authenticated: it detects any change
   to an encrypted value rather than decrypting whatever it is given. See
   [Security](security.html). Supply `aes-256-cbc` for the unauthenticated cipher used before v5.
-* `--config PATH` — Default: `config/symmetric-encryption.yml`
-* `--regions LIST` — AWS KMS only. Default: `us-east-1,us-east-2,us-west-1,us-west-2`
+* `--config PATH`: the configuration file to write. Default: `config/symmetric-encryption.yml`
+* `--regions LIST`: AWS KMS only. Default: `us-east-1,us-east-2,us-west-1,us-west-2`
 
 Every option is listed on the [Command Line](cli.html) page.
 
@@ -80,23 +80,33 @@ production:
   - keystore: :file
     cipher_name: aes-256-gcm
     version: 1
-    key_filename: /home/deploy/.symmetric-encryption/my_app_production_v1.encrypted_key
+    key_filename: "/home/deploy/.symmetric-encryption/my_app_production_v1.encrypted_key"
     iv: !binary |-
-      k7jzJiVAWfUTCcJd
+      S8H42nje6kM61I9L
     key_encrypting_key:
       encrypted_key: !binary |-
-        WTfUx7X3WiwJ8zWqC+0wnCzhxngB7/RSrKWhrMFyykQ=
+        Km6OPwRUTs6cYOHHOj8ZLqK9+M6L86Y2lf5xCBZTkmh1MrqenW1Anp1zgKtc1z/S
       iv: !binary |-
-        igiEwwHM8ukpX3zwQT+LDw==
+        axL2qZq4R5yEyr2N
+      key_encrypting_key:
+        key_filename: "/home/deploy/.symmetric-encryption/my_app_production_v1.kekek"
+        iv: !binary |-
+          tPQOISQTG2eor/U1
 ~~~
 
-Three things are worth noticing.
+Four things are worth noticing.
 
 **Development and test hold their key in the file itself.** For a given cipher that key is the same in
 every generated configuration file and is published in this documentation, so it is not a secret. It means a new
 developer needs no key files to run the application or its test suite. Never put private data through
 those environments. It is generated for the same cipher as the other environments, so that development
 and test encrypt the way production does.
+
+**Production's key takes two key files as well as the configuration file.** The data encryption
+key is in `my_app_production_v1.encrypted_key`, encrypted by the key encrypting key. That key is in
+the configuration file under `key_encrypting_key`, encrypted in turn by a third key, which is in
+`my_app_production_v1.kekek`. Reading the data encryption key takes both key files and the
+configuration file.
 
 **The keystore is a per environment setting.** One configuration file can use a different keystore in
 every environment. There is nothing to merge by hand.
@@ -113,18 +123,25 @@ The generated files divide in two, and keeping them apart is the whole point:
 |---|---|---|
 | `config/symmetric-encryption.yml` | **Yes** | Every environment |
 | `~/.symmetric-encryption/my_app_production_v1.encrypted_key` | **Never** | Production servers only |
+| `~/.symmetric-encryption/my_app_production_v1.kekek` | **Never** | Production servers only |
 
-Deploy each environment's key file only to that environment's servers, so that one environment cannot
-decrypt another's data. Every server *within* an environment gets the same key file.
+Deploy each environment's key files only to that environment's servers, so that one environment
+cannot decrypt another's data. Every server *within* an environment gets the same key files, at the
+path that `key_filename` names in the configuration file.
 
-Lock the key files down. Symmetric Encryption refuses to read a key file that other users on the
-machine can read:
+Symmetric Encryption creates the key files readable by their owner alone, and refuses to read a key
+file that other users on the machine can read. Keep it that way on the servers:
 
 ~~~
-chmod -R 0400 ~/.symmetric-encryption
+chmod 0700 ~/.symmetric-encryption
+chmod 0400 ~/.symmetric-encryption/*
 ~~~
 
-Do this **after** running `symmetric-encryption`, not before, or generation cannot write the files.
+Leave the directory itself at `0700`. A directory needs execute permission to be entered, so a
+recursive `chmod -R 0400` locks the owner out of the key files too. Run the `chmod` again after
+`--rotate-keys` or `--rotate-kek`, which write new key files with the first of the permissions the
+configuration allows, `0600` by default, and keep any key file they replace alongside it, renamed
+with a timestamp suffix.
 
 To meet PCI compliance these steps are performed by an operations administrator, not by a developer.
 Developers should never have copies of production key files. See [Security](security.html).
@@ -145,8 +162,8 @@ SymmetricEncryption.load!("config/symmetric-encryption.yml", "production")
 
 Two environment variables override the defaults, in Rails and out of it:
 
-* `SYMMETRIC_ENCRYPTION_CONFIG` — path to the configuration file.
-* `SYMMETRIC_ENCRYPTION_ENV` — which environment entry to load. Useful when several deployments run
+* `SYMMETRIC_ENCRYPTION_CONFIG`: path to the configuration file.
+* `SYMMETRIC_ENCRYPTION_ENV`: which environment entry to load. Useful when several deployments run
   with `RAILS_ENV=production` but each needs its own key.
 
 ## Keystores
@@ -167,7 +184,9 @@ Generated:
 config/symmetric-encryption.yml
 
 ~/.symmetric-encryption/my_app_preprod_v1.encrypted_key
+~/.symmetric-encryption/my_app_preprod_v1.kekek
 ~/.symmetric-encryption/my_app_production_v1.encrypted_key
+~/.symmetric-encryption/my_app_production_v1.kekek
 ~~~
 
 If you generated the keys on a development machine, edit `symmetric-encryption.yml` so that
@@ -191,20 +210,27 @@ verifies against those instead of the defaults:
 ~~~yaml
 production:
   ciphers:
-    - key_filename: /etc/keys/my_app_production_v1.encrypted_key
+    - keystore: :file
+      cipher_name: aes-256-gcm
+      version: 1
+      key_filename: /etc/keys/my_app_production_v1.encrypted_key
       permissions: "0644"
       owner: root
       group: root
-      iv: aFhScC9maXNHTFhBaFZjS3M=
+      iv: !binary |-
+        4cCxcivqo9F5dCl1
       key_encrypting_key:
-        encrypted_key: TWpBeE9UQXhNRE10TWpFNU1UUTVMVGM9
-        iv: WVRJNU1UUTVMVGM1TFRJd01UZz0=
+        encrypted_key: !binary |-
+          TRZV1OkcRWn4E7uye5/CIjAb9OUVgNBKAtiNRN1KHW2n5j+uT6DZy7N9MtAdWSpW
+        iv: !binary |-
+          qcDqBpvUNAumJRC5
         key_encrypting_key:
           key_filename: /etc/keys/my_app_production_v1.kekek
           permissions: "0644"
           owner: root
           group: root
-          iv: TVRrMk1UUTVMVGM1TFRJd01UZz0=
+          iv: !binary |-
+            DJVP3aLFeaelJpbk
 ~~~
 
 Notes:
@@ -250,7 +276,9 @@ Notes:
   ~~~yaml
   production:
     ciphers:
-      - keystore: aws
+      - keystore: :aws
+        cipher_name: aes-256-gcm
+        version: 1
         master_key_alias: alias/symmetric-encryption/my_app/production
         permissions: "0644"
         owner: root
@@ -260,6 +288,8 @@ Notes:
             file_name: /etc/keys/my_app_production_us-east-1_v1.encrypted_key
           - region: us-west-2
             file_name: /etc/keys/my_app_production_us-west-2_v1.encrypted_key
+        iv: !binary |-
+          4cCxcivqo9F5dCl1
   ~~~
 
   One entry covers every region, since those key files are all created the same way.
@@ -375,8 +405,9 @@ instructions for
 
 **Environment variables:**
 
-* `GOOGLE_CLOUD_PROJECT` — required, your GCP project id.
-* `GOOGLE_CLOUD_LOCATION` — optional, defaults to `global`.
+* `GOOGLE_CLOUD_PROJECT`: required, your GCP project id.
+* `GOOGLE_CLOUD_KEYFILE`: required, the path to the service account's credentials file.
+* `GOOGLE_CLOUD_LOCATION`: optional, defaults to `global`.
 
 **Generate:**
 
@@ -445,13 +476,13 @@ truncated key is a *different* key, and nothing already encrypted can be read wi
 
 Options that can be set on any cipher entry:
 
-* `cipher_name` — the OpenSSL cipher. `symmetric-encryption --generate` writes `aes-256-gcm`.
+* `cipher_name`: the OpenSSL cipher. `symmetric-encryption --generate` writes `aes-256-gcm`.
   Defaults to `aes-256-cbc` when a cipher entry leaves it out, so that a configuration written
   before v5 still reads the data it encrypted. See [Security](security.html).
-* `version` — 0 to 255. Identifies this key in the header of every value it encrypts.
-* `always_add_header` — whether to add the header when nothing else requires it. Default: `true`, and
+* `version`: 0 to 255. Identifies this key in the header of every value it encrypts.
+* `always_add_header`: whether to add the header when nothing else requires it. Default: `true`, and
   strongly recommended, since it is what makes key rotation work.
-* `encoding` — how the binary result is encoded. One of `base64strict` (default), `base64`,
+* `encoding`: how the binary result is encoded. One of `base64strict` (default), `base64`,
   `base64urlsafe`, `base16`, `none`.
 
 Every cipher in one configuration file has to use an encoding the others can read, since a value is

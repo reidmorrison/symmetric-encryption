@@ -1,4 +1,5 @@
 require_relative "test_helper"
+require "open3"
 
 module SymmetricEncryption
   class ConfigTest < Minitest::Test
@@ -120,6 +121,19 @@ module SymmetricEncryption
           SymmetricEncryption::Config.write_file(nested, config)
 
           assert_path_exists nested
+        end
+
+        it "loads what it needs to write the file, in an application that has loaded nothing else" do
+          # A fresh process, since anything already loaded here, such as the command line, could
+          # have loaded what `write_file` needs on its behalf.
+          script = <<~RUBY
+            require "symmetric_encryption/core"
+            SymmetricEncryption::Config.write_file(ARGV[0], production: {ciphers: [{key: "A" * 32, version: 1}]})
+          RUBY
+          output, status = Open3.capture2e(RbConfig.ruby, "-I", File.expand_path("../lib", __dir__), "-e", script, file_name)
+
+          assert_predicate status, :success?, output
+          assert_path_exists file_name
         end
 
         it "writes string keys, not symbols" do

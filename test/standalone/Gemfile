@@ -1,0 +1,4 @@
+# Nothing but this gem, as in an application without Rails. See smoke.rb.
+source "https://rubygems.org"
+
+gemspec path: "../.."

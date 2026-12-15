@@ -20,6 +20,28 @@ jobs:
       - name: Run Rubocop
         run: bundle exec rubocop
 
+  # Rails declares base64 and bigdecimal, among others, so every other job would still pass if this
+  # gem stopped declaring a library it needs. Load it from a bundle that holds nothing else.
+  standalone:
+    name: Without Rails on Ruby 4.0
+    runs-on: ubuntu-latest
+    env:
+      BUNDLE_GEMFILE: test/standalone/Gemfile
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: "4.0"
+          # runs 'bundle install' and caches installed gems automatically
+          bundler-cache: true
+
+      - name: Load and use the gem
+        run: bundle exec ruby test/standalone/smoke.rb
+
+      - name: Run the command line
+        run: bundle exec bin/symmetric-encryption --version
+
   test:
     name: "Test: Rails ${{ matrix.rails }} on Ruby ${{ matrix.ruby }}"
     runs-on: ubuntu-latest

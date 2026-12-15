@@ -173,9 +173,10 @@ module SymmetricEncryption
 
         opts.on "--key-permissions PERMISSIONS",
                 "Comma separated list of octal file permissions that the generated key files are allowed to have. " \
-                "Only applies to the file keystore. Supply this when the environment the key files are deployed " \
-                "into decides their permissions. Key rotation carries the existing setting over, so this is only " \
-                "needed when generating a new configuration. Default: 0600,0400" do |permissions|
+                "Applies to the keystores that write key files: file, aws and gcp. Supply this when the " \
+                "environment the key files are deployed into decides their permissions. Key rotation carries " \
+                "the existing setting over, so this is only needed when generating a new configuration. " \
+                "Default: 0600,0400" do |permissions|
           list = permissions.to_s.split(",").collect(&:strip)
           # Write a single permission into the config file on its own, rather than as a list of one.
           @key_permissions = list.size == 1 ? list.first : list

@@ -1,4 +1,5 @@
 require_relative "../test_helper"
+require "open3"
 
 module SymmetricEncryption
   module Utils
@@ -72,6 +73,21 @@ module SymmetricEncryption
         end
 
         describe "#write_to_file" do
+          it "loads what it needs to write the file, in an application that has loaded nothing else" do
+            # A fresh process, since anything already loaded here, such as the command line, could
+            # have loaded what `write_to_file` needs on its behalf.
+            script = <<~RUBY
+              require "symmetric_encryption/core"
+              writer = Class.new { include SymmetricEncryption::Utils::Files; public :write_to_file }.new
+              writer.write_to_file(ARGV[0], "data")
+            RUBY
+            lib = File.expand_path("../../lib", __dir__)
+            output, status = Open3.capture2e(RbConfig.ruby, "-I", lib, "-e", script, "#{the_test_path}/new/tester.key")
+
+            assert_predicate status, :success?, output
+            assert_equal "data", File.read("#{the_test_path}/new/tester.key")
+          end
+
           it "creates missing directories" do
             nested = "#{the_test_path}/a/b/tester.key"
             subject.write_to_file(nested, "data")
