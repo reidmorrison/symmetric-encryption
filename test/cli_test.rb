@@ -150,20 +150,10 @@ module SymmetricEncryption
           out, = capture_io { CLI.new(%w[--version]).run! }
 
           assert_includes out, "Symmetric Encryption v#{VERSION}"
-          # The OpenSSL library on its own line, rather than the openssl gem's version labelled as
+          # The OpenSSL library on its own line, rather than the version of Ruby/OpenSSL labelled as
           # the library's.
           assert_includes out.lines(chomp: true), OpenSSL::OPENSSL_LIBRARY_VERSION
           assert_includes out.lines(chomp: true), "Ruby/OpenSSL v#{OpenSSL::VERSION}"
-        end
-
-        it "lists the ciphers of the OpenSSL library" do
-          out, = capture_io do
-            assert_raises(SystemExit) { CLI.new(%w[--ciphers]) }
-          end
-          lines = out.lines(chomp: true)
-
-          assert_equal "#{OpenSSL::OPENSSL_LIBRARY_VERSION}. Available Ciphers:", lines.first
-          assert_equal OpenSSL::Cipher.ciphers, lines.drop(1)
         end
 
         it "displays the help when no action is supplied" do
@@ -622,13 +612,15 @@ module SymmetricEncryption
       end
 
       describe "--ciphers" do
-        it "lists the available OpenSSL ciphers and exits" do
+        # Under the version of the OpenSSL library, whose ciphers they are, rather than Ruby/OpenSSL's.
+        it "lists the ciphers of the OpenSSL library and exits" do
           out, = capture_io do
             assert_raises(SystemExit) { CLI.new(%w[--ciphers]) }
           end
+          lines = out.lines(chomp: true)
 
-          assert_includes out, "Available Ciphers:"
-          assert_includes out, "aes-256-cbc"
+          assert_equal "#{OpenSSL::OPENSSL_LIBRARY_VERSION}. Available Ciphers:", lines.first
+          assert_equal OpenSSL::Cipher.ciphers, lines.drop(1)
         end
       end
 

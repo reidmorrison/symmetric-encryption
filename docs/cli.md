@@ -182,7 +182,7 @@ script. When stdin is not a terminal it does not prompt at all, but it still nam
 | `-c`, `--config PATH` | Configuration file. Default: `config/symmetric-encryption.yml`. |
 | `-E`, `--env NAME` | Environment to use from the configuration file. |
 | `-L`, `--ciphers` | List the OpenSSL ciphers available on this machine. |
-| `-v`, `--version` | Print the versions of Symmetric Encryption, the OpenSSL library and Ruby's binding to it (`Ruby/OpenSSL`, the openssl gem), and the environment. |
+| `-v`, `--version` | Print the versions of Symmetric Encryption, the OpenSSL library in use and Ruby's binding to it (`Ruby/OpenSSL`), and the environment. On JRuby the library is JRuby-OpenSSL, and `Ruby/OpenSSL` is the version of the openssl gem's API that it implements. |
 | `-h`, `--help` | Print the full option list. |
 
 ## Next steps
