@@ -1,5 +1,6 @@
 require_relative "test_helper"
 require "delegate"
+require "securerandom"
 
 # Counts the encrypted bytes read out of a stream, so that seeking can be shown to read the chunk
 # that was asked for rather than everything before it.
@@ -393,7 +394,8 @@ class ChunkedStreamTest < Minitest::Test
       end
 
       it "reads the chunk that was asked for rather than everything before it" do
-        large = OpenSSL::Random.random_bytes(the_chunk_size * 1000)
+        # SecureRandom, since JRuby's OpenSSL::Random hands out at most 32 KB at a time.
+        large = SecureRandom.random_bytes(the_chunk_size * 1000)
         write(large)
         counting = CountingIO.new(File.open(the_file_name, "rb"))
 
@@ -634,7 +636,8 @@ class ChunkedStreamTest < Minitest::Test
 
       # So that a caller can pass along a chunk size it was not given, rather than leave it out.
       it "is the default when the writer is given nil" do
-        data   = OpenSSL::Random.random_bytes(SymmetricEncryption::Header::DEFAULT_CHUNK_SIZE + 1)
+        # SecureRandom, since JRuby's OpenSSL::Random hands out at most 32 KB at a time.
+        data   = SecureRandom.random_bytes(SymmetricEncryption::Header::DEFAULT_CHUNK_SIZE + 1)
         output = StringIO.new
         SymmetricEncryption::Writer.open(output, chunk_size: nil, compress: false) { |file| file.write(data) }
         header = SymmetricEncryption::Header.new

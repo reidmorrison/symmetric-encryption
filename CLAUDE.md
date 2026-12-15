@@ -33,10 +33,11 @@ SimpleCov is off unless `COVERAGE` is set, and is started at the top of `test_he
 
 Tests are Minitest with the spec DSL (`describe`/`it`). [test/test_helper.rb](test/test_helper.rb) loads [test/config/symmetric-encryption.yml](test/config/symmetric-encryption.yml) with env `test` and chmods the test key files to 0600 (git does not preserve the mode, and `Keystore::File#read` refuses to read a key file with looser permissions).
 
-Two groups of tests skip themselves rather than fail, so watch the run count:
+Three groups of tests skip themselves rather than fail, so watch the run count:
 
 - The credentialed cloud keystore tests ([keystore/aws_test.rb](test/keystore/aws_test.rb), [keystore/gcp_test.rb](test/keystore/gcp_test.rb), [utils/aws_test.rb](test/utils/aws_test.rb)) skip unless AWS or GCP credentials are set. The logic they cover is also tested offline by the `*_stubbed_test.rb` files, see [.claude/rules/testing.md](.claude/rules/testing.md).
 - [test/mongoid_test.rb](test/mongoid_test.rb) pings MongoDB at load time and skips the whole file with an explanatory message when the gem is missing or the server is unreachable. Start MongoDB with `docker compose up -d` ([docker-compose.yml](docker-compose.yml)) before expecting those 58 tests to run.
+- On JRuby, [keystore/gcp_stubbed_test.rb](test/keystore/gcp_stubbed_test.rb) does not load: grpc, which `google-cloud-kms` needs, does not support JRuby, so the [Gemfile](Gemfile) installs that gem on MRI only.
 
 In CI ([.github/workflows/ci.yml](.github/workflows/ci.yml)), Rubocop is a separate single job rather than another matrix entry, since its result does not depend on the Rails version.
 
@@ -45,6 +46,8 @@ A third job loads the gem from [test/standalone/Gemfile](test/standalone/Gemfile
 ```bash
 BUNDLE_GEMFILE=test/standalone/Gemfile bundle exec ruby test/standalone/smoke.rb
 ```
+
+A fourth job runs the suite with the default Gemfile on JRuby 10.0 and 10.1, whose `openssl` is JRuby-OpenSSL rather than a binding to OpenSSL itself. It differs from MRI's in ways that no other job notices. It raises `ArgumentError` when `OpenSSL::Cipher#update` is given an empty string, so lib checks for one before calling it. [.claude/rules/testing.md](.claude/rules/testing.md) lists what tests have to allow for.
 
 ## Architecture
 

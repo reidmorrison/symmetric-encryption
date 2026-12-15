@@ -297,13 +297,17 @@ class AuthenticatedCipherTest < Minitest::Test
       # as a header. The module level api has to parse the header once, and not again on what
       # follows it.
       it "decrypts a value whose encrypted data begins with the magic header" do
-        iv        = OpenSSL::Random.random_bytes(12)
-        keystream = OpenSSL::Cipher.new("aes-256-gcm").encrypt
-        keystream.key = the_cipher.send(:key)
-        keystream.iv  = iv
-        prefix        = "#{SymmetricEncryption::Header::MAGIC_HEADER}\x02\x00".b
+        iv = OpenSSL::Random.random_bytes(12)
+        # GCM encrypts the first block by XORing it with the block cipher's output for the iv
+        # followed by a counter of 2. Computed directly, since JRuby's GCM cipher holds back its
+        # output until `final`.
+        block_cipher         = OpenSSL::Cipher.new("aes-256-ecb").encrypt
+        block_cipher.key     = the_cipher.send(:key)
+        block_cipher.padding = 0
+        keystream            = block_cipher.update("#{iv}\x00\x00\x00\x02".b)
+        prefix               = "#{SymmetricEncryption::Header::MAGIC_HEADER}\x02\x00".b
         # Chosen so that it encrypts to the magic header followed by a version and no flags.
-        encrypts_to_prefix = prefix.bytes.zip(keystream.update("\x00".b * prefix.bytesize).bytes).map { |a, b| a ^ b }
+        encrypts_to_prefix = prefix.bytes.zip(keystream.bytes).map { |a, b| a ^ b }
         value              = "#{encrypts_to_prefix.pack('C*')}and the rest of the value".b
 
         header            = SymmetricEncryption::Header.new(version: the_cipher.version, iv: iv, authenticated: true)
@@ -320,13 +324,14 @@ class AuthenticatedCipherTest < Minitest::Test
 
       # Even one that encrypted it correctly, with an auth tag covering the name: OpenSSL also calls
       # ciphers authenticated that verify nothing outside TLS, such as `aes-256-cbc-hmac-sha256`.
+      # `aes-128-gcm` rather than, say, `chacha20-poly1305`, which JRuby's OpenSSL does not support.
       it "refuses a value whose header names another authenticated cipher" do
         iv     = OpenSSL::Random.random_bytes(12)
         header = SymmetricEncryption::Header.new(
-          version: the_cipher.version, iv: iv, cipher_name: "chacha20-poly1305", authenticated: true
+          version: the_cipher.version, iv: iv, cipher_name: "aes-128-gcm", authenticated: true
         )
-        openssl           = OpenSSL::Cipher.new("chacha20-poly1305").encrypt
-        openssl.key       = the_cipher.send(:key)
+        openssl           = OpenSSL::Cipher.new("aes-128-gcm").encrypt
+        openssl.key       = the_cipher.send(:key)[0, 16]
         openssl.iv        = iv
         openssl.auth_data = header.auth_data
         encrypted         = openssl.update(clear_value) + openssl.final

@@ -42,6 +42,42 @@ jobs:
       - name: Run the command line
         run: bundle exec bin/symmetric-encryption --version
 
+  # Uses the default Gemfile, which leaves out google-cloud-kms on JRuby since grpc does not
+  # support it, so the stubbed Google Cloud KMS tests do not load here.
+  jruby:
+    name: "Test: Rails 8.0 on JRuby ${{ matrix.jruby }}"
+    runs-on: ubuntu-latest
+    services:
+      mongodb:
+        image: mongo
+        ports:
+          - 27017:27017
+    strategy:
+      fail-fast: false
+      matrix:
+        # Compatible with Ruby 3.4 and Ruby 4.0 respectively.
+        jruby: ["10.0", "10.1"]
+    steps:
+      - uses: actions/checkout@v7
+      # JRuby 10 needs Java 21 or later.
+      - name: Set up Java
+        uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Set up Ruby
+        uses: ruby/setup-ruby@v1
+        with:
+          ruby-version: jruby-${{ matrix.jruby }}
+          # runs 'bundle install' and caches installed gems automatically
+          bundler-cache: true
+
+      - name: Ruby Version
+        run: ruby --version
+
+      - name: Run Tests
+        run: bundle exec rake test
+
   test:
     name: "Test: Rails ${{ matrix.rails }} on Ruby ${{ matrix.ruby }}"
     runs-on: ubuntu-latest

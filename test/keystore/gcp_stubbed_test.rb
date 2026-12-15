@@ -1,5 +1,12 @@
 require_relative "../test_helper"
-require "google/cloud/kms/v1"
+
+begin
+  require "google/cloud/kms/v1"
+rescue LoadError
+  # grpc, which google-cloud-kms needs, does not support JRuby, so the Gemfile leaves it out there.
+  puts "Not running the stubbed Google Cloud KMS tests because the google-cloud-kms gem is not installed."
+  return
+end
 
 module SymmetricEncryption
   module Keystore

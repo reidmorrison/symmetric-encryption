@@ -749,6 +749,10 @@ This project adheres to [Semantic Versioning](http://semver.org/).
   installed even when it was. They now run, and skip with an explanatory message only when
   MongoDB is genuinely unavailable. Added `docker-compose.yml` to run MongoDB locally.
 - Added SimpleCov, enabled with `COVERAGE=true`.
+- CI also runs the suite on JRuby 10.0 and 10.1. Their `openssl` is JRuby-OpenSSL, built on Java's
+  cryptography rather than on OpenSSL, and it differs from MRI's in ways that no run on MRI can
+  catch. Running there found the JRuby bugs listed under Fixed, and more in code that is new in this
+  release.
 
 ## [4.6.0] 2022-11-06
 
