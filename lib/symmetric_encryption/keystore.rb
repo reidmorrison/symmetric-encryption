@@ -227,7 +227,7 @@ module SymmetricEncryption
     # tests, and nobody mistakes them for a secret. They are for the same cipher as the other
     # environments, so that development and test encrypt the way production does.
     def self.dev_config(cipher_name:)
-      openssl_cipher = OpenSSL::Cipher.new(cipher_name)
+      openssl_cipher = Key.openssl_cipher(cipher_name)
       {
         ciphers:
                  [

@@ -54,11 +54,13 @@ module SymmetricEncryption
       else
         coerce(value, type, String)
       end
-    rescue Coercible::UnsupportedCoercion, JSON::ParserError, Psych::Exception => e
-      # Coercible and JSON quote the value they could not convert, which here is the decrypted
+    rescue Coercible::UnsupportedCoercion, JSON::ParserError, Psych::Exception, ArgumentError, RangeError => e
+      # Coercible, JSON and the ArgumentError of a YAML scalar tagged with a type it does not hold,
+      # such as `!!float`, quote the value they could not convert, which here is the decrypted
       # data, and an error message ends up in logs and error trackers. Raised without it, and
-      # without the original as its cause, which would carry the same message. The YAML errors
-      # are treated the same way: JRuby's quote a character of the data.
+      # without the original as its cause, which would carry the same message. The other YAML
+      # errors are treated the same way, since JRuby's quote a character of the data, and so is
+      # the FloatDomainError, a RangeError, that Coercible lets through for an infinite :integer.
       #
       # Built before it is raised, since JRuby 10.0 refuses `raise` given a backtrace as well as
       # `cause:`, with an ArgumentError whose cause is the original error, message and all.

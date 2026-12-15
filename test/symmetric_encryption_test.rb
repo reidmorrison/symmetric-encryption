@@ -349,6 +349,26 @@ class SymmetricEncryptionTest < Minitest::Test
         assert_nil error.cause
       end
 
+      it "leaves the value out of the error for a yaml scalar tagged with a type it does not hold" do
+        encrypted = SymmetricEncryption.encrypt("ssn: !!float 123-45-6789")
+        error     = assert_raises(SymmetricEncryption::CoercionError) do
+          SymmetricEncryption.decrypt(encrypted, type: :yaml)
+        end
+
+        refute_includes error.message, "123-45-6789"
+        assert_includes error.message, "(ArgumentError)"
+        assert_nil error.cause
+      end
+
+      it "raises CoercionError for an integer too large to be one" do
+        encrypted = SymmetricEncryption.encrypt("1e400")
+        error     = assert_raises(SymmetricEncryption::CoercionError) do
+          SymmetricEncryption.decrypt(encrypted, type: :integer)
+        end
+
+        assert_includes error.message, "(FloatDomainError)"
+      end
+
       it "raises CoercionError for yaml naming a class that may not be loaded" do
         encrypted = SymmetricEncryption.encrypt("--- !ruby/object:OpenStruct\nssn: 123-45-6789\n")
         error     = assert_raises(SymmetricEncryption::CoercionError) do

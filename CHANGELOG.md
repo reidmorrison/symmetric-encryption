@@ -215,13 +215,13 @@ This project adheres to [Semantic Versioning](http://semver.org/).
     `NoMethodError`, and for a cipher that does not say where its key is, names a keystore that does
     not exist, or leaves out a setting that its keystore needs, which raised `ArgumentError`.
   - `SymmetricEncryption::CoercionError` for a decrypted value that cannot be converted to the
-    `type:` asked for, which raised `Coercible::UnsupportedCoercion`, `JSON::ParserError` or a
-    `Psych::Exception`. It names the original's class, but does not keep it as its `cause`, since
-    the original's message quotes the decrypted value.
+    `type:` asked for, which raised `Coercible::UnsupportedCoercion`, `JSON::ParserError`, a
+    `Psych::Exception`, `ArgumentError` or `FloatDomainError`. It names the original's class, but
+    does not keep it as its `cause`, since the original's message quotes the decrypted value.
   - `ArgumentError` for a mistake in the arguments a method is called with, such as a `chunk_size`
     that a header cannot record, which raised `SymmetricEncryption::CipherError`, or a
-    `cipher_name` that OpenSSL does not support, given to `Cipher.new` or `Key.new`, which raised
-    OpenSSL's own error.
+    `cipher_name` that OpenSSL does not support, given to `Cipher.new` or `Key.new`, or held by a
+    cipher in the configuration file, which raised OpenSSL's own error.
 
   **A `rescue OpenSSL::Cipher::CipherError` no longer rescues data that cannot be decrypted.** Rescue
   `SymmetricEncryption::DecryptionError` in its place. `SymmetricEncryption::CipherError`, which

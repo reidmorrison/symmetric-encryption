@@ -66,7 +66,9 @@ module SymmetricEncryption
   end
 
   # The value was decrypted, but cannot be converted to the `type:` it was asked for as. It was
-  # stored as another type, or was not written by `encrypt` with that `type:`.
+  # stored as another type, or was not written by `encrypt` with that `type:`. A `:yaml` value
+  # written by `encrypt` can also hold what `YAML.load` refuses to load, such as a Date, a Time,
+  # or a Hash, Array or other object that appears in it more than once.
   #
   # The error that the conversion raised is not kept as the cause, since its message quotes the
   # value, which was decrypted. Its class is named in the message instead.
