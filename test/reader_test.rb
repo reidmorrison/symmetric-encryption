@@ -400,6 +400,17 @@ class ReaderTest < Minitest::Test
         FileUtils.rm_f(@file_name)
       end
 
+      it "#flush skips a stream beneath it that has no flush" do
+        source = StringIO.new(File.binread(@file_name))
+        stream = Object.new
+        stream.define_singleton_method(:read) { |*args| source.read(*args) }
+        stream.define_singleton_method(:eof?) { source.eof? }
+        reader = SymmetricEncryption::Reader.new(stream)
+
+        assert_same reader, reader.flush
+        assert_equal @data_str, reader.read
+      end
+
       # Reading from the stream beneath it would return the encrypted data.
       it "#flush returns the reader, as IO#flush returns the IO, never the stream beneath it" do
         SymmetricEncryption::Reader.open(@file_name) do |file|

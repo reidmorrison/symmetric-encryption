@@ -15,6 +15,25 @@ module SymmetricEncryption
     # The original `.xls` is deliberately not included, it is not compressed.
     ALREADY_COMPRESSED = /\.(zip|gz|gzip|xls\w)\z/i
 
+    # The stream that `.open` yields when it compresses: a Zlib::GzipWriter whose `#flush` neither
+    # raises nor damages the output, and returns the stream, as `IO#flush` returns the `IO`, where
+    # Zlib::GzipWriter#flush returns nil on JRuby. A flush with nothing written since the last one
+    # does nothing, where MRI raises Zlib::BufError, which zlib documents as not fatal, and which
+    # would abandon the stream when it escaped the block. A flush before anything is written leaves
+    # the output readable, where on MRI it writes the flush marker ahead of the gzip header, which
+    # nothing can then read.
+    class GzipWriter < ::Zlib::GzipWriter
+      def flush(flush = ::Zlib::SYNC_FLUSH)
+        # Writing nothing makes MRI write the gzip header, and leaves pos at zero.
+        write("") if pos.zero?
+        super
+        self
+      rescue ::Zlib::BufError
+        self
+      end
+    end
+    private_constant :GzipWriter
+
     # Open a file for writing, or use the supplied IO Stream.
     #
     # Parameters:
@@ -95,7 +114,7 @@ module SymmetricEncryption
         raise
       end
 
-      file = compress ? Zlib::GzipWriter.new(writer) : writer
+      file = compress ? GzipWriter.new(writer) : writer
       return file unless block
 
       yield_stream(file, writer, close_stream, &block)
@@ -435,9 +454,10 @@ module SymmetricEncryption
     #  Needed by XLS gem.
     #
     # Returns [SymmetricEncryption::Writer] self, as IO#flush returns the IO, never the stream beneath
-    # it, which anything written to would reach unencrypted.
+    # it, which anything written to would reach unencrypted. Skips a stream beneath it that has no
+    # `#flush`, such as one that writes a zip file.
     def flush
-      tap { @ios.flush }
+      tap { @ios.flush if @ios.respond_to?(:flush) }
     end
 
     # Returns [true|false] whether this stream is closed.
