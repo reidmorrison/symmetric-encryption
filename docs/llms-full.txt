@@ -432,7 +432,7 @@ person.inspect
 # => #<Person id: 1, name: "Jack", ssn: [FILTERED], age: [FILTERED], date_of_birth: [FILTERED]>
 
 Person.filter_attributes
-# => [:passw, :secret, :token, ..., :ssn, :age, :date_of_birth]
+# => [:passw, ..., :ssn, ..., :age, :date_of_birth]
 ~~~
 
 `filter_attributes` starts with the application's own `config.filter_parameters`, which Active
@@ -1973,9 +1973,9 @@ worthwhile.
 ## Reading files encrypted without a header
 
 Files written by other tools, or by `Writer` with `header: false, random_key: false,
-random_iv: false` and an unauthenticated cipher, carry no version information. `header: false` on
-its own leaves the header in place, since a random key or iv, or compression, cannot be read back
-without one. Supply the cipher version explicitly when reading them:
+random_iv: false, compress: false` and an unauthenticated cipher, carry no version information.
+`header: false` on its own leaves the header in place, since a random key or iv, or compression,
+cannot be read back without one, and `Writer.open`, `.write` and `.encrypt` compress by default. Supply the cipher version explicitly when reading them:
 
 ~~~ruby
 SymmetricEncryption::Reader.read("legacy.enc", version: 0)
@@ -3019,12 +3019,19 @@ Review the `production` environment setting in the file `symmetric-encryption.ym
 * `ciphers` is the list of encryption keys active in that environment.
   * The first item in the list is the key being used to encrypt data.
   * Subsequent items, each with their own version number, are used to decrypt older data.
-  * `key_encrypting_key` is the `key-encrypting key`, held in the configuration file encrypted with
-    a third key, which is in the `.kekek` file that its own `key_filename` names. It uses the same
-    cipher as the `data-encrypting key`.
-  * With the AWS KMS or Google Cloud KMS keystore there is no `key_encrypting_key` entry. The
-    `key-encrypting key` is the master key, which never leaves the cloud.
-* `key_filename` is the file name of the `data-encrypting key`.
+  * `key_encrypting_key` is the `key-encrypting key`. It uses the same cipher as the
+    `data-encrypting key`. Where it is held depends on the keystore:
+    * The file keystore holds it in the configuration file encrypted with a third key, which is in
+      the `.kekek` file that its own `key_filename` names.
+    * The environment and Heroku keystores, and an `encrypted_key` held in the configuration file
+      itself, hold it in the configuration file unencrypted, as its `key` and `iv`. Anyone who can
+      read the configuration file has the `key-encrypting key`, so protect the file as key
+      material.
+    * The AWS KMS and Google Cloud KMS keystores have no `key_encrypting_key` entry. The
+      `key-encrypting key` is the master key, which never leaves the cloud.
+    * A configuration written before v4 can still name a `private_rsa_key`, an RSA
+      `key-encrypting key`.
+* `key_filename` is the file name of the `data-encrypting key`, for the file keystore.
   * This file was encrypted using the `key-encrypting key` above.
 * `cipher_name` is the encryption algorithm and mode in use.
   * For example: `aes-256-gcm` specifies AES 256 bit encryption in GCM mode, which also detects any
@@ -3047,7 +3054,7 @@ does _not_ also have access to the `key-encrypting key`.
 3.5.3a
 
 * The `key-encrypting key` uses the same cipher and key length as the `data-encrypting key`, so it
-  is at least as strong.
+  is at least as strong. With AWS KMS or Google Cloud KMS it is the master key held there.
 * The `data-encrypting key` is always encrypted with the `key-encrypting key`.
 * The `data-encrypting key` must be placed on the system directly by a system administrator
   and must _not_ be included in the source code, or the source control repository.
@@ -3060,7 +3067,7 @@ does _not_ also have access to the `key-encrypting key`.
 3.5.3c
 
 * The `key-encrypting key` uses the same cipher and key length as the `data-encrypting key`, so it
-  is at least as strong.
+  is at least as strong. With AWS KMS or Google Cloud KMS it is the master key held there.
 * The `data-encrypting key` is always encrypted with the `key-encrypting key`.
 * The `data-encrypting key` must be placed on the system directly by a system administrator
   and must _not_ be included in the source code, or the source control repository.

@@ -197,17 +197,17 @@ This project adheres to [Semantic Versioning](http://semver.org/).
 ### Added
 
 - Authenticated encryption, by setting `cipher_name` to `aes-256-gcm`. `aes-256-cbc`, the default
-  when a cipher entry leaves out `cipher_name`, keeps data secret but does not detect changes to it: anyone who can write to an encrypted value
-  can change it, and `decrypt` returns whatever those changed bytes decrypt to. An authenticated
-  cipher produces an auth tag, which is checked on the way back in, so decryption fails instead of
-  returning data that was tampered with.
+  when a cipher entry leaves out `cipher_name`, keeps data secret but does not detect changes to
+  it: anyone who can write to an encrypted value can change it, and `decrypt` returns whatever
+  those changed bytes decrypt to. An authenticated cipher produces an auth tag, which is checked on
+  the way back in, so decryption fails instead of returning data that was tampered with.
 
   ~~~yaml
   production:
     ciphers:
-      - key_filename: /etc/symmetric-encryption/production_v2.key
-        cipher_name:  aes-256-gcm
-        version:      2
+      - cipher_name: aes-256-gcm
+        version:     2
+        # The key's keystore entries, as symmetric-encryption --generate writes them
   ~~~
 
   Nothing else changes: `SymmetricEncryption.encrypt` and `attribute :ssn, :encrypted` behave as
@@ -219,7 +219,7 @@ This project adheres to [Semantic Versioning](http://semver.org/).
   - The auth tag covers the header as well as the data, so the version, the compression flag, the
     initialization vector and the cipher name cannot be changed either. An encrypted value carries
     its auth tag in the header, so it always has one, whatever `always_add_header` is set to, and
-    is roughly 30 bytes larger than the same value under `aes-256-cbc` with no header.
+    is 22 to 37 bytes larger than the same value under `aes-256-cbc` with no header.
   - The auth tag has to be exactly 16 bytes. OpenSSL accepts a truncated tag, which an attacker
     who can write to the value could forge in at most 256 attempts, so a short tag is rejected.
     See [ruby/openssl#63](https://github.com/ruby/openssl/issues/63).
@@ -591,9 +591,11 @@ This project adheres to [Semantic Versioning](http://semver.org/).
 - A decrypted `:json` value is parsed with `JSON.parse` rather than `JSON.load`. `JSON.load` is
   meant for trusted input: by default it builds an object of the class that a `json_class` key in
   the data names, for any class that defines `json_create`, which the json gem has deprecated, and
-  it accepts `NaN` and `Infinity`, which `to_json` refuses to write. Anything this gem encrypted
-  as `:json` reads back the same. A value written some other way that only `JSON.load` could read
-  now raises `JSON::ParserError`.
+  it accepts `NaN` and `Infinity`, which `to_json` refuses to write. Plain hashes, arrays,
+  strings and numbers read back the same. An object whose `to_json` wrote a `json_class` key, such
+  as one of the json gem's own additions from `require "json/add/core"`, now reads back as the
+  Hash it was written as, rather than being rebuilt, and has to be rebuilt by the caller. A value
+  written some other way that only `JSON.load` could read now raises `JSON::ParserError`.
 - `Writer#write` returned `data.length` after coercing the value with `to_s`, so writing anything
   that is not a String raised `NoMethodError`. It now returns the number of bytes written.
 - `SymmetricEncryption.encrypted?` returned `false` for correctly encrypted values after the

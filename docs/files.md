@@ -353,9 +353,9 @@ worthwhile.
 ## Reading files encrypted without a header
 
 Files written by other tools, or by `Writer` with `header: false, random_key: false,
-random_iv: false` and an unauthenticated cipher, carry no version information. `header: false` on
-its own leaves the header in place, since a random key or iv, or compression, cannot be read back
-without one. Supply the cipher version explicitly when reading them:
+random_iv: false, compress: false` and an unauthenticated cipher, carry no version information.
+`header: false` on its own leaves the header in place, since a random key or iv, or compression,
+cannot be read back without one, and `Writer.open`, `.write` and `.encrypt` compress by default. Supply the cipher version explicitly when reading them:
 
 ~~~ruby
 SymmetricEncryption::Reader.read("legacy.enc", version: 0)

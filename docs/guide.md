@@ -235,7 +235,7 @@ person.inspect
 # => #<Person id: 1, name: "Jack", ssn: [FILTERED], age: [FILTERED], date_of_birth: [FILTERED]>
 
 Person.filter_attributes
-# => [:passw, :secret, :token, ..., :ssn, :age, :date_of_birth]
+# => [:passw, ..., :ssn, ..., :age, :date_of_birth]
 ~~~
 
 `filter_attributes` starts with the application's own `config.filter_parameters`, which Active
