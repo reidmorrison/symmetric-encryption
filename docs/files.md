@@ -179,6 +179,23 @@ chunk holding the offset, however far into the file that is. On any other stream
 file up to that point, and `IO::SEEK_END` reads the whole file to find out how long it is. See
 [Seeking](security.html#seeking).
 
+### Errors while reading
+
+A stream that cannot be decrypted raises `SymmetricEncryption::DecryptionError`. See
+[Exceptions](api.html#exceptions).
+
+Under an unauthenticated cipher such as `aes-256-cbc`, a damaged compressed stream can decrypt
+without error into data that then does not decompress. `Reader.read` and `Reader.decrypt` read the
+whole stream themselves, so they raise `DecryptionError` for it, under MRI and JRuby alike.
+`Reader.open` raises it as well when the stream does not decompress from the start, and when it
+checks the CRC as it closes the stream after the block. The reads in the block are the block's
+own, though, and so is a `close` when `Reader.open` is given no block. They raise whatever
+`Zlib::GzipReader` raises, which depends on the Ruby: a `Zlib::Error` under MRI, and under JRuby an
+`IOError` or `Errno::EPIPE` as well, from `eof?`, `gets` and `each_line` as much as from `read`.
+Use `Reader.read` or `Reader.decrypt` to have every one of them reported as a `DecryptionError`.
+Under `aes-256-gcm` a damaged stream fails its authentication before anything is decompressed, so
+it always raises `DecryptionError`.
+
 ### Encoding
 
 The decrypted bytes are always exact, but the encoding they are tagged with depends on which of

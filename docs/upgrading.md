@@ -204,6 +204,7 @@ its class says what went wrong, rather than which library noticed it. See
 | `Zlib::DataError` and the other `Zlib::Error`s, for a compressed value that cannot be decompressed | `SymmetricEncryption::DecryptionError`, with Zlib's error as its `cause` |
 | `SymmetricEncryption::CipherError`, for a version that no configured cipher has | `SymmetricEncryption::UnknownVersionError`, a `SymmetricEncryption::ConfigError` |
 | `ArgumentError`, for a header holding an iv or a key of the wrong length | `SymmetricEncryption::DecryptionError` |
+| `ArgumentError`, for a value that is not base64 under `encoding: base64urlsafe` | `SymmetricEncryption::DecryptionError`, so that `try_decrypt` returns `nil` for it |
 
 **A `rescue OpenSSL::Cipher::CipherError` no longer rescues data that cannot be decrypted.** The error
 propagates instead. Rescue `SymmetricEncryption::DecryptionError` in its place, along with
@@ -212,10 +213,18 @@ Code that has to run under both v4 and v5 can rescue
 `OpenSSL::Cipher::CipherError, SymmetricEncryption::Error`, since `SymmetricEncryption::Error`
 exists in v4 too.
 
+A compressed file that cannot be decompressed raises `SymmetricEncryption::DecryptionError` from
+`Reader.read` and `Reader.decrypt`, and from `Reader.open` as it opens and closes the file, where v4
+raised the `Zlib::Error`. Under `aes-256-cbc` a read inside the block of `Reader.open` can still
+raise `Zlib::GzipReader`'s own errors: see [Errors while reading](files.html#errors-while-reading).
+
 `SymmetricEncryption::CipherError` is now the deprecated name of `SymmetricEncryption::Error`, so a
-`rescue SymmetricEncryption::CipherError` still rescues everything it did, and more. Referring to it
-warns when Ruby's deprecation warnings are on, such as under `ruby -W:deprecated`. It will be
-removed in v6.
+`rescue SymmetricEncryption::CipherError` still rescues everything it did, and more: a
+`SymmetricEncryption::ConfigError` as well, which it did not rescue in v4. A loop that rescues it to
+skip the values it cannot decrypt now also skips every value when nothing has been configured, or
+when a key is missing. Rescue `SymmetricEncryption::DecryptionError` there instead. Referring to
+`CipherError` warns when Ruby's deprecation warnings are on, such as under `ruby -W:deprecated`. It
+will be removed in v6.
 
 A mistake in the arguments a method is called with raises `ArgumentError`, where some raised
 `SymmetricEncryption::CipherError`: a `chunk_size` that a header cannot record, given to `Writer`,

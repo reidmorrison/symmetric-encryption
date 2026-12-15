@@ -316,7 +316,7 @@ module SymmetricEncryption
     return if encrypted_and_encoded_string.nil? || (encrypted_and_encoded_string == "")
 
     # Decode before decrypting supplied string
-    decoded = cipher.encoder.decode(encrypted_and_encoded_string.to_s)
+    decoded = cipher.decode(encrypted_and_encoded_string.to_s)
     return if decoded.nil? || decoded.empty?
 
     h = Header.new

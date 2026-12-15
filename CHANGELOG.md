@@ -194,11 +194,12 @@ This project adheres to [Semantic Versioning](http://semver.org/).
   rescue what it means to handle without knowing that OpenSSL and Zlib are underneath:
   - `SymmetricEncryption::DecryptionError` for data that cannot be decrypted: not encrypted, damaged,
     cut short or changed, or encrypted with another key under the same version. It replaces
-    `OpenSSL::Cipher::CipherError`, the `Zlib::Error`s of a value that cannot be decompressed, and
-    the `ArgumentError` of a header holding an iv of the wrong length, each kept as its `cause`.
-    Under 4.6 the same failure raised any of those depending on the cipher and on where it was
-    found. It is deliberately one class, since an authenticated cipher reports a changed value and
-    a value encrypted with another key the same way.
+    `OpenSSL::Cipher::CipherError`, the `Zlib::Error`s of a value or file that cannot be
+    decompressed, and the `ArgumentError` of a header holding an iv of the wrong length, or of a
+    value that is not base64 under `encoding: base64urlsafe`, each kept as its `cause`. Under 4.6
+    the same failure raised any of those depending on the cipher and on where it was found. It is
+    deliberately one class, since an authenticated cipher reports a changed value and a value
+    encrypted with another key the same way.
   - `SymmetricEncryption::UnknownVersionError` for a version that no configured cipher has. It is a
     `SymmetricEncryption::ConfigError`, not a `DecryptionError`, because the fix is to configure
     the key: a job that skips records it cannot decrypt then stops, rather than skipping every record
@@ -209,10 +210,12 @@ This project adheres to [Semantic Versioning](http://semver.org/).
   **A `rescue OpenSSL::Cipher::CipherError` no longer rescues data that cannot be decrypted.** Rescue
   `SymmetricEncryption::DecryptionError` in its place. `SymmetricEncryption::CipherError`, which
   meant all of these at once, is now a deprecated name for `SymmetricEncryption::Error`, so a
-  `rescue SymmetricEncryption::CipherError` still rescues everything it did. It will be removed in
-  v6. IOStreams 3.0 reports a `.enc` file that cannot be decrypted as `MissingKey` rather than
-  `Corrupt` under v5, since it takes every `SymmetricEncryption::CipherError` for a missing key.
-  See [Upgrading](https://encryption.reidmorrison.com/upgrading.html#exceptions-have-classes-of-their-own).
+  `rescue SymmetricEncryption::CipherError` still rescues everything it did, and a `ConfigError`
+  too: a loop that rescues it to skip values it cannot decrypt now skips every value when no key
+  is configured. It will be removed in v6. IOStreams 3.0 reports a `.enc` file that cannot be
+  decrypted as `MissingKey` rather than `Corrupt` under v5, since it takes every
+  `SymmetricEncryption::CipherError` for a missing key. See
+  [Upgrading](https://encryption.reidmorrison.com/upgrading.html#exceptions-have-classes-of-their-own).
 - `ReEncryptFiles#process_directory` no longer raises for a file it cannot re-encrypt. It names
   the file, goes on to the others, and returns the names of every file it could not re-encrypt. A
   task that relied on the exception to stop, before removing the old key for example, has to check

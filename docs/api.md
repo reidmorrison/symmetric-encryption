@@ -294,7 +294,9 @@ Every exception that Symmetric Encryption raises itself is a `SymmetricEncryptio
 `DecryptionError` is deliberately a single class. Which of those it is cannot be told apart
 reliably: an authenticated cipher reports a changed value and a value encrypted with another key the
 same way, and `aes-256-cbc` cannot detect most of them at all. The error that OpenSSL or Zlib raised
-is kept as its `cause`, and neither quotes the data.
+is kept as its `cause`, and neither quotes the data. Under `aes-256-cbc`, a damaged compressed
+stream can still raise `Zlib::GzipReader`'s own errors from a read inside the block of
+`Reader.open`: see [Errors while reading](files.html#errors-while-reading).
 
 Keeping `UnknownVersionError` apart from `DecryptionError` means that a job which skips the records
 it cannot decrypt does not quietly skip every record when a key has been removed from the

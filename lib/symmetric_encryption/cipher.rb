@@ -229,10 +229,13 @@ module SymmetricEncryption
     # Note: No encryption or decryption is performed
     #
     # Returned string is Binary encoded
+    #
+    # Raises SymmetricEncryption::DecryptionError when the string is not in this cipher's encoding,
+    # which only `base64urlsafe` checks, since it is encrypted data that is at fault.
     def decode(encoded_string)
       return encoded_string if encoded_string.nil? || (encoded_string == "")
 
-      encoder.decode(encoded_string)
+      DecryptionError.translate { encoder.decode(encoded_string) }
     end
 
     # Return a new random key using the configured cipher_name

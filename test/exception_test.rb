@@ -149,6 +149,25 @@ class ExceptionTest < Minitest::Test
       end
     end
 
+    describe "decoding a value" do
+      let :the_urlsafe_cipher do
+        SymmetricEncryption::Cipher.new(
+          cipher_name: "aes-256-cbc", key: "A" * 32, iv: "B" * 16, version: 9, encoding: :base64urlsafe
+        )
+      end
+
+      it "raises DecryptionError, not ArgumentError, for a value that is not in the cipher's encoding" do
+        error = assert_raises(SymmetricEncryption::DecryptionError) do
+          SymmetricEncryption.with_cipher(the_urlsafe_cipher) { SymmetricEncryption.decrypt("not encrypted!") }
+        end
+        assert_kind_of ArgumentError, error.cause
+      end
+
+      it "has try_decrypt return nil for it" do
+        assert_nil(SymmetricEncryption.with_cipher(the_urlsafe_cipher) { SymmetricEncryption.try_decrypt("not encrypted!") })
+      end
+    end
+
     describe ".try_decrypt" do
       it "returns nil for a value whose version no cipher has" do
         assert_nil SymmetricEncryption.try_decrypt(the_gcm_cipher.encrypt("hello"))
@@ -186,6 +205,52 @@ class ExceptionTest < Minitest::Test
         assert_raises(SymmetricEncryption::DecryptionError) do
           SymmetricEncryption.with_cipher(the_gcm_cipher) { SymmetricEncryption::Reader.read(stream) }
         end
+      end
+    end
+
+    # aes-256-cbc does not detect a change, so a damaged compressed stream decrypts to data that
+    # does not decompress.
+    describe "reading a compressed stream under an unauthenticated cipher" do
+      # Returns [String] the stream that the cipher writes for `data`, with one byte changed `where`
+      # its encrypted data starts, or halfway through it.
+      def damaged(data, where)
+        SymmetricEncryption.with_cipher(the_cbc_cipher) do
+          io = StringIO.new("".b)
+          SymmetricEncryption::Writer.open(io, compress: true) { |file| file.write(data) }
+          encrypted         = io.string.b
+          header_size       = SymmetricEncryption::Header.new.parse(encrypted)
+          offset            = where == :start ? header_size : header_size + ((encrypted.bytesize - header_size) / 2)
+          encrypted[offset] = (encrypted.getbyte(offset) ^ 0x01).chr
+          encrypted
+        end
+      end
+
+      it "raises DecryptionError, not Zlib's error, when the start of the stream is damaged" do
+        stream = StringIO.new(damaged("Hello World", :start))
+        error  = assert_raises(SymmetricEncryption::DecryptionError) do
+          SymmetricEncryption.with_cipher(the_cbc_cipher) { SymmetricEncryption::Reader.open(stream) }
+        end
+        assert_kind_of Zlib::Error, error.cause
+      end
+
+      it "raises DecryptionError from Reader.decrypt when the stream is damaged further in" do
+        stream = StringIO.new(damaged((1..5000).map { |i| "line of text #{i}\n" }.join, :middle))
+        error  = assert_raises(SymmetricEncryption::DecryptionError) do
+          SymmetricEncryption.with_cipher(the_cbc_cipher) do
+            SymmetricEncryption::Reader.decrypt(source: stream, target: StringIO.new)
+          end
+        end
+        assert_kind_of Zlib::Error, error.cause
+      end
+
+      # Under MRI, reading all of it leaves the CRC to be checked as the stream is closed.
+      it "raises DecryptionError from Reader.read when the stream is damaged further in, and closes it" do
+        stream = StringIO.new(damaged((1..5000).map { |i| "line of text #{i}\n" }.join, :middle))
+        error  = assert_raises(SymmetricEncryption::DecryptionError) do
+          SymmetricEncryption.with_cipher(the_cbc_cipher) { SymmetricEncryption::Reader.read(stream) }
+        end
+        assert_kind_of Zlib::Error, error.cause
+        assert_predicate stream, :closed?
       end
     end
 

@@ -1801,6 +1801,23 @@ chunk holding the offset, however far into the file that is. On any other stream
 file up to that point, and `IO::SEEK_END` reads the whole file to find out how long it is. See
 [Seeking](security.html#seeking).
 
+### Errors while reading
+
+A stream that cannot be decrypted raises `SymmetricEncryption::DecryptionError`. See
+[Exceptions](api.html#exceptions).
+
+Under an unauthenticated cipher such as `aes-256-cbc`, a damaged compressed stream can decrypt
+without error into data that then does not decompress. `Reader.read` and `Reader.decrypt` read the
+whole stream themselves, so they raise `DecryptionError` for it, under MRI and JRuby alike.
+`Reader.open` raises it as well when the stream does not decompress from the start, and when it
+checks the CRC as it closes the stream after the block. The reads in the block are the block's
+own, though, and so is a `close` when `Reader.open` is given no block. They raise whatever
+`Zlib::GzipReader` raises, which depends on the Ruby: a `Zlib::Error` under MRI, and under JRuby an
+`IOError` or `Errno::EPIPE` as well, from `eof?`, `gets` and `each_line` as much as from `read`.
+Use `Reader.read` or `Reader.decrypt` to have every one of them reported as a `DecryptionError`.
+Under `aes-256-gcm` a damaged stream fails its authentication before anything is decompressed, so
+it always raises `DecryptionError`.
+
 ### Encoding
 
 The decrypted bytes are always exact, but the encoding they are tagged with depends on which of
@@ -3468,6 +3485,7 @@ its class says what went wrong, rather than which library noticed it. See
 | `Zlib::DataError` and the other `Zlib::Error`s, for a compressed value that cannot be decompressed | `SymmetricEncryption::DecryptionError`, with Zlib's error as its `cause` |
 | `SymmetricEncryption::CipherError`, for a version that no configured cipher has | `SymmetricEncryption::UnknownVersionError`, a `SymmetricEncryption::ConfigError` |
 | `ArgumentError`, for a header holding an iv or a key of the wrong length | `SymmetricEncryption::DecryptionError` |
+| `ArgumentError`, for a value that is not base64 under `encoding: base64urlsafe` | `SymmetricEncryption::DecryptionError`, so that `try_decrypt` returns `nil` for it |
 
 **A `rescue OpenSSL::Cipher::CipherError` no longer rescues data that cannot be decrypted.** The error
 propagates instead. Rescue `SymmetricEncryption::DecryptionError` in its place, along with
@@ -3476,10 +3494,18 @@ Code that has to run under both v4 and v5 can rescue
 `OpenSSL::Cipher::CipherError, SymmetricEncryption::Error`, since `SymmetricEncryption::Error`
 exists in v4 too.
 
+A compressed file that cannot be decompressed raises `SymmetricEncryption::DecryptionError` from
+`Reader.read` and `Reader.decrypt`, and from `Reader.open` as it opens and closes the file, where v4
+raised the `Zlib::Error`. Under `aes-256-cbc` a read inside the block of `Reader.open` can still
+raise `Zlib::GzipReader`'s own errors: see [Errors while reading](files.html#errors-while-reading).
+
 `SymmetricEncryption::CipherError` is now the deprecated name of `SymmetricEncryption::Error`, so a
-`rescue SymmetricEncryption::CipherError` still rescues everything it did, and more. Referring to it
-warns when Ruby's deprecation warnings are on, such as under `ruby -W:deprecated`. It will be
-removed in v6.
+`rescue SymmetricEncryption::CipherError` still rescues everything it did, and more: a
+`SymmetricEncryption::ConfigError` as well, which it did not rescue in v4. A loop that rescues it to
+skip the values it cannot decrypt now also skips every value when nothing has been configured, or
+when a key is missing. Rescue `SymmetricEncryption::DecryptionError` there instead. Referring to
+`CipherError` warns when Ruby's deprecation warnings are on, such as under `ruby -W:deprecated`. It
+will be removed in v6.
 
 A mistake in the arguments a method is called with raises `ArgumentError`, where some raised
 `SymmetricEncryption::CipherError`: a `chunk_size` that a header cannot record, given to `Writer`,
@@ -3938,7 +3964,9 @@ Every exception that Symmetric Encryption raises itself is a `SymmetricEncryptio
 `DecryptionError` is deliberately a single class. Which of those it is cannot be told apart
 reliably: an authenticated cipher reports a changed value and a value encrypted with another key the
 same way, and `aes-256-cbc` cannot detect most of them at all. The error that OpenSSL or Zlib raised
-is kept as its `cause`, and neither quotes the data.
+is kept as its `cause`, and neither quotes the data. Under `aes-256-cbc`, a damaged compressed
+stream can still raise `Zlib::GzipReader`'s own errors from a read inside the block of
+`Reader.open`: see [Errors while reading](files.html#errors-while-reading).
 
 Keeping `UnknownVersionError` apart from `DecryptionError` means that a job which skips the records
 it cannot decrypt does not quietly skip every record when a key has been removed from the
