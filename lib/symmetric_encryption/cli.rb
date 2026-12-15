@@ -17,8 +17,8 @@ module SymmetricEncryption
 
     def initialize(argv)
       @version          = current_version
-      @environment      = ENV["SYMMETRIC_ENCRYPTION_ENV"] || ENV["RACK_ENV"] || ENV["RAILS_ENV"] || "development"
-      @config_file_path = File.expand_path(ENV["SYMMETRIC_ENCRYPTION_CONFIG"] || "config/symmetric-encryption.yml")
+      @environment      = Config.default_env
+      @config_file_path = File.expand_path(Config.default_file_name)
       @app_name         = "symmetric-encryption"
       @key_path         = "#{Dir.home}/.symmetric-encryption"
       @rolling_deploy   = false

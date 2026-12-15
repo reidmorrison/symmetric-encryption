@@ -79,6 +79,18 @@ module SymmetricEncryption
           refute cli.show_version
         end
 
+        # The same environment and file as everything else loads, which Config decides.
+        it "defaults the environment and config file to Config's" do
+          previous                        = ENV.fetch("SYMMETRIC_ENCRYPTION_ENV", nil)
+          ENV["SYMMETRIC_ENCRYPTION_ENV"] = "release"
+          cli                             = CLI.new(%w[--generate])
+
+          assert_equal "release", cli.environment
+          assert_equal File.expand_path(Config.default_file_name), cli.config_file_path
+        ensure
+          previous ? ENV["SYMMETRIC_ENCRYPTION_ENV"] = previous : ENV.delete("SYMMETRIC_ENCRYPTION_ENV")
+        end
+
         it "parses the file and path options" do
           cli = CLI.new(%w[--encrypt in.txt --output out.txt --config cfg.yml --key-path /tmp/keys --app-name my_app])
 

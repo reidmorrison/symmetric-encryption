@@ -447,11 +447,12 @@ module SymmetricEncryption
   # Load the Encryption Configuration from a YAML file
   #  file_name:
   #    Name of file to read.
-  #        Mandatory for non-Rails apps
-  #        Default: Rails.root/config/symmetric-encryption.yml
+  #    Default: `SYMMETRIC_ENCRYPTION_CONFIG`, otherwise config/symmetric-encryption.yml, in
+  #    Rails.root in a Rails application. See `Config.default_file_name`.
   #  environment:
   #    Which environments config to load. Usually: production, development, etc.
-  #    Default: Rails.env
+  #    Default: `SYMMETRIC_ENCRYPTION_ENV`, otherwise Rails.env, RACK_ENV, RAILS_ENV or
+  #    development. See `Config.default_env`.
   def self.load!(file_name = nil, env = nil)
     Config.load!(file_name: file_name, env: env)
   end

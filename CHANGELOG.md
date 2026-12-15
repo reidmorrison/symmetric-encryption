@@ -434,6 +434,12 @@ This project adheres to [Semantic Versioning](http://semver.org/).
 
 ### Fixed
 
+- `SymmetricEncryption.load!` and `SymmetricEncryption::Config` now honor `SYMMETRIC_ENCRYPTION_ENV`
+  outside Rails, as the documentation said they did. Only the Railtie and the command line read it,
+  so a standalone application that set it to choose its keys loaded whichever environment
+  `RACK_ENV` or `RAILS_ENV` named instead, or `development`, which in a generated configuration file
+  holds the published development key. `Config` now decides which file and environment are loaded
+  by default, and the Railtie and the command line ask it.
 - An encrypted `:date`, `:datetime` or `:time` attribute can now be assigned from a `date_select`,
   `datetime_select` or `time_select` form helper. Issue #62: those helpers submit one field per part
   of the date, which Active Record collects into a Hash keyed by parameter position and assigns in
