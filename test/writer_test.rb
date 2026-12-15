@@ -104,6 +104,16 @@ class WriterTest < Minitest::Test
             assert_equal @data_str, SymmetricEncryption::Reader.read(StringIO.new(target_stream.string))
           end
 
+          it "leaves the target stream open with close_stream: false" do
+            target_stream = StringIO.new(+"".b)
+            SymmetricEncryption::Writer.encrypt(
+              source: StringIO.new(@data_str), target: target_stream, compress: compress, close_stream: false
+            )
+
+            refute_predicate target_stream, :closed?
+            assert_equal @data_str, SymmetricEncryption::Reader.read(StringIO.new(target_stream.string))
+          end
+
           it "file" do
             File.binwrite(@source_file_name, @data_str)
             source_bytes = SymmetricEncryption::Writer.encrypt(source: @source_file_name, target: @file_name, compress: compress)
