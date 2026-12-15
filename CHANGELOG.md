@@ -561,6 +561,11 @@ This project adheres to [Semantic Versioning](http://semver.org/).
   gems into bundled gems, which Bundler only loads when something in the bundle declares them.
   Rails declares both, so Rails applications never noticed, but the standalone applications that
   are one of the main reasons left to use this gem could not start. Both are now dependencies.
+- Writing a key file or a configuration file raised `NameError: uninitialized constant FileUtils`
+  unless something else had already loaded `fileutils`, as the command line and Rails both do. A
+  standalone application that generated keys through `SymmetricEncryption::Keystore`, or wrote its
+  configuration with `SymmetricEncryption::Config.write_file`, could do neither. Both now load it
+  themselves.
 - `SymmetricEncryption.encrypt(value, type: :json)` failed with `NoMethodError` in applications
   that had not already loaded the `json` standard library. `Coerce` now requires it.
 - `Writer#write` returned `data.length` after coercing the value with `to_s`, so writing anything
