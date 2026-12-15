@@ -1,3 +1,5 @@
+require "bigdecimal"
+require "date"
 # Used to coerce values to and from json
 require "json"
 

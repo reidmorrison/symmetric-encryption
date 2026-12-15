@@ -556,6 +556,11 @@ This project adheres to [Semantic Versioning](http://semver.org/).
   also broke `Keystore::Memory.generate_data_key`. The configuration it returns also referenced
   an undefined `iv`.
 - `Encoder.encode` and `Encoder.decode` called an undefined method and always raised.
+- The gem could not be loaded on Ruby 3.4 and later from a bundle without Rails in it, failing with
+  `cannot load such file -- bigdecimal`, and then `-- base64`. Ruby 3.4 turned both from default
+  gems into bundled gems, which Bundler only loads when something in the bundle declares them.
+  Rails declares both, so Rails applications never noticed, but the standalone applications that
+  are one of the main reasons left to use this gem could not start. Both are now dependencies.
 - `SymmetricEncryption.encrypt(value, type: :json)` failed with `NoMethodError` in applications
   that had not already loaded the `json` standard library. `Coerce` now requires it.
 - `Writer#write` returned `data.length` after coercing the value with `to_s`, so writing anything
