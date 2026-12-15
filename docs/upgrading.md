@@ -31,7 +31,8 @@ Ruby 3.2 and Rails 7.2. Earlier versions are end-of-life and are no longer teste
 `symmetric-encryption --generate` now writes `aes-256-gcm` instead of `aes-256-cbc`. `aes-256-cbc`
 keeps data secret but cannot tell whether it has been changed; `aes-256-gcm` is authenticated, so
 decryption fails rather than returning whatever the altered bytes decrypt to. See
-[Security](security.html).
+[Security](security.html). Development and test are generated with the same cipher instead of
+`aes-128-cbc`, using the same well known key cut to the length the cipher takes.
 
 **Existing configuration files are unaffected.** They name their own `cipher_name`, and a cipher
 entry that omits it still defaults to `aes-256-cbc`, so data already encrypted stays readable.
@@ -49,8 +50,14 @@ any server writes with it. Make it the active key with `--activate-key` once it 
 
 Values encrypted with the old key keep being read, because the cipher version travels in each
 value's header. Values written without one, under `always_add_header: false`, need the extra step
-described in [Key Rotation](key_rotation.html), taken before the new key is activated. Three things
-to know before switching:
+described in [Key Rotation](key_rotation.html), taken before the new key is activated.
+
+`--rotate-keys` leaves development and test alone, since they hold their key in the configuration
+file itself. So that they encrypt the way production does, add the entry shown in
+[Supplying the key in the configuration file](configuration.html#supplying-the-key-in-the-configuration-file)
+in front of the current one by hand, with a higher `version`.
+
+Three things to know before switching:
 
 * Encrypted values grow by roughly 30 bytes, since an authenticated value always carries a header
   and a 16 byte auth tag. Check any column whose length is tight.

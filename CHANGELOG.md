@@ -32,6 +32,8 @@ This project adheres to [Semantic Versioning](http://semver.org/).
   `SymmetricEncryption::Key`, which secures the key encrypting keys, now supports authenticated
   ciphers; it previously failed to decrypt anything it had encrypted with one. The AWS KMS keystore
   maps the GCM cipher names to key specs, so `--generate --keystore aws` works with the new default.
+  `Keystore.dev_config`, which builds the development and test entries, now takes the
+  `cipher_name:` they are for.
 
 - Ruby 3.2 is now the minimum supported runtime. Earlier versions are end-of-life and are no
   longer tested.

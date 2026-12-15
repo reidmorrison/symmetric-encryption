@@ -92,8 +92,8 @@ production:
 
 Three things are worth noticing.
 
-**Development and test hold their key in the file itself.** That key is the same in every generated
-configuration file and is published in this documentation, so it is not a secret. It means a new
+**Development and test hold their key in the file itself.** For a given cipher that key is the same in
+every generated configuration file and is published in this documentation, so it is not a secret. It means a new
 developer needs no key files to run the application or its test suite. Never put private data through
 those environments. It is generated for the same cipher as the other environments, so that development
 and test encrypt the way production does.
@@ -409,7 +409,7 @@ decrypt everything encrypted with that key, so use a keystore in production.
 | `aes-128-cbc` | 16 bytes | 16 bytes |
 | `aes-192-cbc` | 24 bytes | 16 bytes |
 | `aes-256-cbc` | 32 bytes | 16 bytes |
-| `aes-256-gcm` | 32 bytes | not used |
+| `aes-256-gcm` | 32 bytes | 12 bytes, not used to encrypt |
 
 A random binary key cannot be written into YAML as an ordinary quoted string. Most of its bytes are
 not printable, and an escape such as `"\xB1"` is read back as the *character* `U+00B1`, which is two
