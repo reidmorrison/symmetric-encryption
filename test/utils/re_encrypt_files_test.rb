@@ -247,14 +247,20 @@ module SymmetricEncryption
               assert_equal "Hello World", SymmetricEncryption.decrypt(File.read("#{the_test_path}/application.yml").split(": ").last.strip)
             end
 
-            it "raises for an encrypted file it cannot read, rather than taking it for one that holds encrypted values" do
+            # Such as one from another environment whose key has the same version, rather than
+            # taking it for a file that holds encrypted values and finding none.
+            it "names an encrypted file whose key is not the one configured here" do
               file_name = "#{the_test_path}/encrypted.dat"
               SymmetricEncryption::Writer.write(file_name, "Hello World")
+              bytes                      = File.binread(file_name)
               SymmetricEncryption.cipher = gcm_cipher("ABCDEF1234567890" * 2)
 
-              assert_raises(OpenSSL::Cipher::CipherError) do
-                capture_io { re_encrypt.process_directory("#{the_test_path}/*.dat") }
-              end
+              failed = nil
+              out,   = capture_io { failed = re_encrypt.process_directory("#{the_test_path}/*.dat") }
+
+              assert_equal [file_name], failed
+              assert_includes out, "Failed re-encrypting: #{file_name}"
+              assert_equal bytes, File.binread(file_name)
             end
           end
         end

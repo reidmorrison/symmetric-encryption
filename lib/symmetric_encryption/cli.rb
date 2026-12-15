@@ -273,7 +273,7 @@ module SymmetricEncryption
       failed = SymmetricEncryption::Utils::ReEncryptFiles.new(version: version).process_directory(re_encrypt)
       return if failed.empty?
 
-      puts "Could not re-encrypt #{failed.size} file(s), named above. They have been left unchanged."
+      puts "Could not re-encrypt #{failed.size} file(s), named above."
       exit(-4)
     end
 

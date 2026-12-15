@@ -7,7 +7,8 @@
 #
 # Example:
 #   re_encrypt = SymmetricEncryption::Utils::ReEncryptFiles.new(version: 4)
-#   re_encrypt.process_directory('../../**/*.yml')
+#   failed     = re_encrypt.process_directory('../../**/*.yml')
+#   raise "Could not re-encrypt: #{failed.join(', ')}" unless failed.empty?
 #
 # Notes:
 # * Only supports the output from encrypting data.
@@ -104,7 +105,7 @@ module SymmetricEncryption
       #
       # Every file is processed on its own. One that cannot be re-encrypted, such as an encrypted
       # file that has been damaged, or that was encrypted with a key that is not configured here,
-      # is named along with the reason and left as it was, and the files after it are still
+      # is named along with the reason rather than raised, and the files after it are still
       # processed.
       #
       # Returns [Array<String>] the names of the files that could not be re-encrypted.

@@ -283,6 +283,11 @@ This project adheres to [Semantic Versioning](http://semver.org/).
   been removed, since they can no longer be reached. `ReEncryptFiles.new(version:)` raised
   `ArgumentError` for an unknown version and now raises `SymmetricEncryption::CipherError`.
 
+- `ReEncryptFiles#process_directory` no longer raises for a file it cannot re-encrypt. It names
+  the file, goes on to the others, and returns the names of every file it could not re-encrypt. A
+  task that relied on the exception to stop, before removing the old key for example, has to check
+  what it returns. `symmetric-encryption --re-encrypt` does, and exits with an error.
+
 - A configuration file whose ciphers use encodings that cannot read each other is refused when it
   is loaded, rather than failing later with a decryption error that does not explain itself. An
   encrypted value is decoded with the primary cipher's encoding before its header can say which
@@ -538,10 +543,10 @@ This project adheres to [Semantic Versioning](http://semver.org/).
   cannot read such a file.
 - `--re-encrypt` stopped at the first encrypted file it could not re-encrypt, such as one encrypted
   with a key that is not configured in this environment, and left every file after it as it was.
-  It now names each file it cannot re-encrypt along with the reason, leaves that file unchanged,
-  and goes on to the rest. It exits with an error at the end when any file failed, including a
-  file whose encrypted values could not be re-encrypted, which it used to report and then exit
-  successfully. `ReEncryptFiles#process_directory` returns the names of the files that failed.
+  It now names each file it cannot re-encrypt along with the reason, and goes on to the rest. It
+  exits with an error at the end when any file failed, including a file in which re-encrypting the
+  values raised an error, which it used to report and then exit successfully. A value that cannot
+  be decrypted here is still left alone, as before, without failing its file.
 - `Keystore::Memory#write` assigned to a reader-only attribute and raised `NoMethodError`, which
   also broke `Keystore::Memory.generate_data_key`. The configuration it returns also referenced
   an undefined `iv`.
