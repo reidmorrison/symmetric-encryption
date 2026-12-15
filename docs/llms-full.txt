@@ -3072,8 +3072,12 @@ in front of the current one by hand, with a higher `version`.
 
 Three things to know before switching:
 
-* Encrypted values grow by roughly 30 bytes, since an authenticated value always carries a header
-  and a 16 byte auth tag. Check any column whose length is tight.
+* Encrypted values can grow. An authenticated value always carries a 38 byte header, which holds a
+  12 byte initialization vector and a 16 byte auth tag, and its data is not padded. Compared with an
+  `aes-256-cbc` value that has a random initialization vector, which is what an encrypted Active
+  Record attribute writes by default, it is between 2 bytes smaller and 13 bytes larger, up to 20
+  more base64 characters. Compared with an `aes-256-cbc` value that has no header at all, it is 22
+  to 37 bytes larger, 28 to 52 more base64 characters. Check any column whose length is tight.
 * A value encrypted with `random_iv: false`, so that it can be queried, derives its initialization
   vector from the bytes being encrypted rather than using the configured one. The same input still
   encrypts to the same output, so lookups keep working.
@@ -3085,7 +3089,7 @@ Three things to know before switching:
 
 It was already unusable under Rails 7, which defines its own conflicting `encrypted_attributes`
 method. Replace each declaration with the equivalent `attribute` declaration. The options are
-unchanged:
+the same, but one default is not, see below:
 
 ~~~ruby
 # Before
@@ -3103,9 +3107,17 @@ end
 
 Data encrypted by `attr_encrypted` is still readable, the encrypted value format is unchanged.
 
-One thing to watch: `attr_encrypted` required the database column to be named `encrypted_name`,
-whereas the attribute type uses a column with the same name as the attribute. Either rename the
-columns in a migration, or declare the attributes against the existing column names.
+**Keep `random_iv: false` on every attribute that is queried.** An `attr_encrypted` declaration
+that left `random_iv:` out printed a warning and encrypted *without* a random initialization
+vector, whereas the `:encrypted` type uses one unless told otherwise. A value encrypted with a
+random initialization vector is different every time, so after the conversion `where(name: ...)`
+finds nothing. Add `random_iv: false` to the `attribute` declaration of any such attribute that is
+used in a query.
+
+The other thing to watch: `attr_encrypted` required the database column to be named
+`encrypted_name`, whereas the attribute type uses a column with the same name as the attribute.
+Either rename the columns in a migration, or declare the attributes against the existing column
+names.
 
 Removed along with it: `encrypted_attributes`, `encrypted_keys`, `encrypted_columns`,
 `encrypted_attribute?` and `encrypted_column?`.
@@ -3142,8 +3154,13 @@ See [Rails](rails.html#type-casting) for the full casting rules.
 ### Encrypted attributes are filtered from logs
 
 Attributes declared with the `:encrypted` type are added to the model's `filter_attributes` as they
-are declared, so `inspect` and the Rails logs show `[FILTERED]` instead of the decrypted value. This
-is what Active Record's own `encrypts` does.
+are declared, so `inspect` and the Rails logs show `[FILTERED]` instead of the decrypted value. Each
+one is also added to the application's `config.filter_parameters`, as `person.ssn`, so that a value
+submitted for it is filtered out of the request parameters in the logs. This is what Active
+Record's own `encrypts` does.
+
+Anything that reads a decrypted value back out of `inspect` or the logs, including a test that
+asserts on them, sees `[FILTERED]` instead. Reading the attribute is unchanged.
 
 Turn it off before the models are loaded if the previous behaviour is wanted:
 
@@ -3157,6 +3174,80 @@ config.symmetric_encryption.filter_encrypted_attributes = false
 ### Google Cloud KMS requires `google-cloud-kms` v2
 
 Update the dependency if you use that keystore.
+
+### Some configurations are refused when they are loaded
+
+v5 checks three things when the configuration is loaded that v4 left until the cipher concerned
+was used, or never checked at all. An application whose configuration fails one of them stops
+at boot instead of starting, so boot it under v5 in each environment, with that environment's key
+files, before deploying there.
+
+* **A key or iv that is not exactly the length its cipher requires.** v4 left that to OpenSSL,
+  which only looks when the key is used, so it could go unnoticed in a secondary cipher that
+  nothing reads, or in an `iv` that is never used because every value has a random one. Loading
+  now raises an `ArgumentError` naming the cipher and the number of bytes supplied. The usual
+  cause is a `key` or `iv` held in the configuration file as hex or base64 text rather than as
+  binary: see
+  [Supplying the key in the configuration file](configuration.html#supplying-the-key-in-the-configuration-file).
+  An `aes-256-gcm` cipher's `iv` has to be 12 bytes, although it is not used to encrypt data.
+* **Ciphers whose encodings cannot read each other.** A value is decoded with the primary
+  cipher's encoding before its header says which cipher encrypted it, so a secondary cipher with
+  a different encoding could not decrypt anything through `SymmetricEncryption.decrypt`. Only
+  `base64` and `base64strict` can be mixed. Give every cipher in an environment an encoding the
+  others can read.
+* **AWS KMS and Google Cloud KMS key files that other users can read.** Both keystores hold the
+  encrypted data encryption key in a local file, which v4 read without checking. It now has to
+  pass the same check as the file keystore's key file: `0600` or `0400`, and owned by the user
+  running the application. Either fix the file, or say in the configuration what its permissions,
+  owner and group are allowed to be, as described in
+  [Key file permissions and ownership](configuration.html#key-file-permissions-and-ownership).
+
+### `SymmetricEncryption.cipher(version)` raises for an unknown version
+
+It returned `nil` when no cipher had the version asked for, and now raises
+`SymmetricEncryption::CipherError` naming the versions that are available. Code that tested the
+result for `nil` has to rescue the exception instead.
+`SymmetricEncryption::Utils::ReEncryptFiles.new` raises the same exception for an unknown
+`version:`, where it raised `ArgumentError`.
+
+`ReEncryptFiles#process_directory` no longer raises for a file it cannot re-encrypt. It names the
+file, goes on to the rest, and returns the names of the files it could not re-encrypt. A task that
+relied on the exception to stop, before removing the old key for example, has to check what it
+returns.
+
+### Key file permission errors
+
+The constant `SymmetricEncryption::Keystore::File::ALLOWED_PERMISSIONS` has been replaced by
+`SymmetricEncryption::Utils::FileAccess::DEFAULT_PERMISSIONS`, which holds file modes as Integers,
+`0o600`, rather than as strings that included the file type bits, `"100600"`.
+
+The error raised for a key file with the wrong permissions reports the mode alone, `0644`, instead
+of `100644`. A key file with the wrong owner or group is reported in two separate messages, each
+naming what it found and what it expected. Update anything that matches on the old messages.
+
+### `Writer.open` leaves `.zip`, `.gz` and `.xlsx` files uncompressed
+
+Compression has been documented since v4.1 to default to off for those extensions, whose contents
+are compressed already, but a bug compressed them anyway. They are now left uncompressed. Files
+written before are unaffected and read back as before. Pass `compress: true` to keep compressing
+them.
+
+### Command line changes
+
+* `--cleanup-keys` names the key versions it is about to remove and asks before removing them,
+  when it is run at a terminal. Supply `--force` to skip the question. Scripts, which have no
+  terminal, are not asked.
+* `--re-encrypt` no longer stops at the first file it cannot re-encrypt. It names each one with
+  the reason, goes on to the rest, and exits with an error at the end if any failed.
+* `--rotate-keys` now rotates environments whose key is held in AWS KMS or Google Cloud KMS. It
+  used to skip them while reporting that the configuration file had been updated, so check that an
+  earlier rotation of such an environment really happened.
+* `--rotate-keys` and `--rotate-kek` name the environments they rotated, and say so when there was
+  nothing to rotate instead of reporting success.
+* When the rails gem is loaded, as it is under `bundle exec` in a Rails application's directory,
+  the command takes the environment from `Rails.env`, as the application does, so `RAILS_ENV` now
+  wins over `RACK_ENV` when both are set. Supply `--env`, or set `SYMMETRIC_ENCRYPTION_ENV`, to name
+  it explicitly.
 
 ## Upgrading to v4
 

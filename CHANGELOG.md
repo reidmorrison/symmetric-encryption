@@ -23,8 +23,11 @@ This project adheres to [Semantic Versioning](http://semver.org/).
   [key rotation](https://encryption.reidmorrison.com/key_rotation.html).
 
   Two consequences worth knowing before switching:
-  - Encrypted values grow by roughly 30 bytes, since an authenticated value always carries a header
-    and an auth tag.
+  - Encrypted values can grow, since an authenticated value always carries a 38 byte header holding
+    its initialization vector and auth tag. Compared with an `aes-256-cbc` value that has a random
+    initialization vector, the default for an encrypted Active Record attribute, it is between 2
+    bytes smaller and 13 bytes larger. Compared with one that has no header, it is 22 to 37 bytes
+    larger.
   - A value encrypted with `random_iv: false`, so that it can be queried, derives its initialization
     vector from the value itself rather than using the configured one. The same input still encrypts
     to the same output, so lookups keep working.
@@ -58,8 +61,12 @@ This project adheres to [Semantic Versioning](http://semver.org/).
 
   Data encrypted by `attr_encrypted` is still readable, the encrypted value format is unchanged.
   Note that `attr_encrypted` required the database column to be named `encrypted_name`, whereas
-  the attribute type uses a column with the same name as the attribute. See the
-  [Frameworks Guide](https://encryption.reidmorrison.com/frameworks.html) for migration details.
+  the attribute type uses a column with the same name as the attribute. Also note that an
+  `attr_encrypted` declaration that left out `random_iv:` encrypted without a random initialization
+  vector, whereas the `:encrypted` type uses one by default, so add `random_iv: false` to any such
+  attribute that is queried, or `where` stops finding its values. See
+  [Upgrading](https://encryption.reidmorrison.com/upgrading.html#attr_encrypted-has-been-removed)
+  for migration details.
 
   Removed along with it: `encrypted_attributes`, `encrypted_keys`, `encrypted_columns`,
   `encrypted_attribute?` and `encrypted_column?`.
@@ -128,6 +135,61 @@ This project adheres to [Semantic Versioning](http://semver.org/).
   exactly the same way. See the
   [Frameworks Guide](https://encryption.reidmorrison.com/frameworks.html) for what to do in a model
   that is loaded that early.
+- A key or iv of the wrong length is refused when the configuration is loaded, instead of by
+  OpenSSL the first time it is used, which for a secondary cipher that nothing reads, or for an
+  `iv` that every value replaces with a random one, could be never. A configuration that started
+  under 4.6 can therefore stop at boot. `Cipher` and `Key` both raise an `ArgumentError` that names
+  the cipher, the number of bytes it requires, and the number of bytes that were supplied, and
+  points at the `!!binary` YAML tag. OpenSSL's own `key must be 32 bytes` named neither the cipher
+  nor where the key came from, and arrived long after the configuration that supplied it was read.
+  An `aes-256-gcm` cipher's `iv` has to be 12 bytes, although it is not used to encrypt data.
+
+  This catches the most common way of getting a key into `symmetric-encryption.yml`. `key` and `iv`
+  are raw binary, but binary does not survive a YAML string: a hex encoded key is twice as many bytes
+  as it looks, and a `"\xB1"` escape is parsed as a character that is two bytes in UTF-8. Both now
+  fail on startup with an explanation rather than silently later. See
+  [Supplying the key in the configuration file](https://encryption.reidmorrison.com/configuration.html#supplying-the-key-in-the-configuration-file)
+  for how to supply a binary key. Truncating a key to make the error go away changes the key and
+  loses access to everything already encrypted with it.
+- A configuration file whose ciphers use encodings that cannot read each other is refused when it
+  is loaded, rather than failing later with a decryption error that does not explain itself, so it
+  stops the application at boot. An encrypted value is decoded with the primary cipher's encoding
+  before its header can say which cipher encrypted it, so ciphers whose encodings disagree cannot
+  read each other at all. `:base64` and `:base64strict` can be mixed, since both decode with
+  `Base64.decode64`.
+- The AWS KMS and Google Cloud KMS keystores now check the encrypted data encryption key file they
+  read, so a key file that loaded under 4.6 can stop the application at boot. It has to be `0600`
+  or `0400` and owned by the user running the application, as the file keystore's key file always
+  has, unless the configuration says otherwise, see below. Both keystores hold that key in a local
+  file, exactly as the file keystore does, but their shared read path carried a
+  `TODO: Validate that file is not globally readable.` and performed no check at all, so a world
+  readable or world writable key file was accepted without complaint. The file keystore was
+  unaffected, it has always had its own check.
+
+  The encrypted data encryption key is only useful to an attacker who also has access to KMS, so
+  this was a defence in depth gap rather than an immediate key disclosure. Review the permissions
+  on existing key files before upgrading.
+- `SymmetricEncryption::Keystore::File::ALLOWED_PERMISSIONS` has been replaced by
+  `SymmetricEncryption::Utils::FileAccess::DEFAULT_PERMISSIONS`, which holds file modes as Integers
+  rather than strings that included the file type bits. The checks themselves now live in
+  `SymmetricEncryption::Utils::FileAccess`, shared by every keystore that reads a key file.
+
+  The error message raised for a key file with the wrong permissions now reports the mode alone,
+  `0644`, instead of the mode with its file type bits, `100644`. The wrong owner or group is now
+  reported as two separate messages, each naming what it found and what it expected.
+- `SymmetricEncryption.cipher(version)` raises when no cipher has that version, instead of
+  returning `nil`. `SymmetricEncryption.cipher(9).encrypt("value")` reported
+  `NoMethodError: undefined method 'encrypt' for nil`, which named neither the version that was
+  asked for nor the versions that are available. It now raises
+  `SymmetricEncryption::CipherError` naming both.
+
+  `Writer`, `Header` and `ReEncryptFiles` each carried their own check for the `nil`. Those have
+  been removed, since they can no longer be reached. `ReEncryptFiles.new(version:)` raised
+  `ArgumentError` for an unknown version and now raises `SymmetricEncryption::CipherError`.
+- `ReEncryptFiles#process_directory` no longer raises for a file it cannot re-encrypt. It names
+  the file, goes on to the others, and returns the names of every file it could not re-encrypt. A
+  task that relied on the exception to stop, before removing the old key for example, has to check
+  what it returns. `symmetric-encryption --re-encrypt` does, and exits with an error.
 
 ### Added
 
@@ -278,27 +340,6 @@ This project adheres to [Semantic Versioning](http://semver.org/).
 
   See the [Multiple Ciphers Guide](https://encryption.reidmorrison.com/multiple_ciphers.html).
 
-- `SymmetricEncryption.cipher(version)` raises when no cipher has that version, instead of
-  returning `nil`. `SymmetricEncryption.cipher(9).encrypt("value")` reported
-  `NoMethodError: undefined method 'encrypt' for nil`, which named neither the version that was
-  asked for nor the versions that are available. It now raises
-  `SymmetricEncryption::CipherError` naming both.
-
-  `Writer`, `Header` and `ReEncryptFiles` each carried their own check for the `nil`. Those have
-  been removed, since they can no longer be reached. `ReEncryptFiles.new(version:)` raised
-  `ArgumentError` for an unknown version and now raises `SymmetricEncryption::CipherError`.
-
-- `ReEncryptFiles#process_directory` no longer raises for a file it cannot re-encrypt. It names
-  the file, goes on to the others, and returns the names of every file it could not re-encrypt. A
-  task that relied on the exception to stop, before removing the old key for example, has to check
-  what it returns. `symmetric-encryption --re-encrypt` does, and exits with an error.
-
-- A configuration file whose ciphers use encodings that cannot read each other is refused when it
-  is loaded, rather than failing later with a decryption error that does not explain itself. An
-  encrypted value is decoded with the primary cipher's encoding before its header can say which
-  cipher encrypted it, so ciphers whose encodings disagree cannot read each other at all.
-  `:base64` and `:base64strict` can be mixed, since both decode with `Base64.decode64`.
-
 - `--cleanup-keys` names the key versions it is about to remove and asks before removing them.
   Every version in the configuration file looks alike from the command line, whether it is an
   earlier generation of the same key or a key that encrypts something different, and removing the
@@ -420,15 +461,6 @@ This project adheres to [Semantic Versioning](http://semver.org/).
   equivalent option for `owner` and `group`, since `symmetric-encryption` cannot give a file away to
   another user.
 
-  The error message raised for a key file with the wrong permissions now reports the mode alone,
-  `0644`, instead of the mode with its file type bits, `100644`. The wrong owner or group is now
-  reported as two separate messages, each naming what it found and what it expected.
-
-  `SymmetricEncryption::Keystore::File::ALLOWED_PERMISSIONS` has been replaced by
-  `SymmetricEncryption::Utils::FileAccess::DEFAULT_PERMISSIONS`, which holds file modes as Integers
-  rather than strings that included the file type bits. The checks themselves now live in
-  `SymmetricEncryption::Utils::FileAccess`, shared by every keystore that reads a key file.
-
 - A [Files and Streams Guide](https://encryption.reidmorrison.com/files.html) documents `Writer`
   and `Reader`, which previously had three examples on the home page and nothing else. It covers
   supplying a stream in place of a file name, which of `read`, `seek`, `size` and the rest each
@@ -497,19 +529,6 @@ This project adheres to [Semantic Versioning](http://semver.org/).
 
   The same check also matched any file name ending in a `.`, and `Writer.encrypt` still documented
   the pre v4.1.0 default of `false`. Both corrected.
-- A key or iv of the wrong length is now rejected when the configuration is loaded, instead of by
-  OpenSSL on the first encryption. `Cipher` and `Key` both raise an `ArgumentError` that names the
-  cipher, the number of bytes it requires, and the number of bytes that were supplied, and points at
-  the `!!binary` YAML tag. OpenSSL's own `key must be 32 bytes` named neither the cipher nor where
-  the key came from, and arrived long after the configuration that supplied it was read.
-
-  This catches the most common way of getting a key into `symmetric-encryption.yml`. `key` and `iv`
-  are raw binary, but binary does not survive a YAML string: a hex encoded key is twice as many bytes
-  as it looks, and a `"\xB1"` escape is parsed as a character that is two bytes in UTF-8. Both now
-  fail on startup with an explanation rather than silently later. See
-  [Supplying the key in the configuration file](https://encryption.reidmorrison.com/configuration.html)
-  for how to supply a binary key. Truncating a key to make the error go away changes the key and
-  loses access to everything already encrypted with it.
 - An encrypted attribute reported itself as changed when a value equal to the one it already held
   was assigned as a string. Assigning `"124"` over `124` gave `age_changed? # => true` and wrote the
   same value back to the database on every save. Casting on assignment, above, removes it.
@@ -518,17 +537,6 @@ This project adheres to [Semantic Versioning](http://semver.org/).
   database, because it compared a decrypted `nil` against the value that was assigned. Active Record
   skips `*_before_type_cast` while an attribute is changed in place, so
   `validates :age, numericality: true` passed silently on `person.age = "abc"`.
-- The AWS KMS and Google Cloud KMS keystores never checked the encrypted data encryption key file
-  they read. Both hold that key in a local file, exactly as the file keystore does, but their shared
-  read path carried a `TODO: Validate that file is not globally readable.` and performed no check at
-  all, so a world readable or world writable key file was accepted without complaint. Both now
-  verify the file, and both accept `permissions`, `owner` and `group` for environments that decide
-  those themselves. The file keystore was unaffected, it has always had its own check.
-
-  The encrypted data encryption key is only useful to an attacker who also has access to KMS, so
-  this is a defence in depth gap rather than an immediate key disclosure. It is still worth
-  reviewing the permissions on existing key files: this check now fails on startup rather than
-  quietly reading them.
 - `symmetric-encryption --rotate-kek` raised `ArgumentError` on every supported Ruby.
   `Keystore.rotate_key_encrypting_keys!` passed a Hash positionally to two methods that only
   accept keyword arguments, so rotating key encrypting keys was impossible.
