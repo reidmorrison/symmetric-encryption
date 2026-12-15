@@ -121,8 +121,8 @@ encrypted = buffer.string
 ~~~
 
 Note that `buffer` is closed when the block completes, since `Writer` closes the stream it was
-given. `StringIO#string` is still readable afterwards. To keep the stream open, build the writer
-with `.new` instead of `.open` and call `close(false)`.
+given. `StringIO#string` is still readable afterwards. To keep the stream open, pass
+`close_stream: false` to `Writer.open` with a block, see [Who closes what](#who-closes-what).
 
 Decrypt from a stream:
 
@@ -146,13 +146,15 @@ SymmetricEncryption::Reader.read(StringIO.new(encrypted))
   back as if it were all of it. With an authenticated cipher, such as `aes-256-gcm`, a file that
   outgrew one chunk then fails to read as truncated, and a smaller one is left empty. A `break` or
   `return` out of the block finishes the stream as usual, and so does a block that only started
-  once its thread was being killed, from an `ensure` for example. To do the same with a writer from
-  `Writer.new`, call `abandon` on it instead of `close`.
+  once its thread was being killed, from an `ensure` for example. `Thread.exit` from within the
+  block counts as a kill, since it ends the thread the same way: use `break` or `return` to finish
+  early. To do the same with a writer from `Writer.new`, call `abandon` on it instead of `close`.
 * **To keep a stream that you passed in open**, pass `close_stream: false` to `Writer.open` with a
   block. The encrypted stream is still finished, or abandoned, as above, and the stream is left
-  for you to close. It raises `ArgumentError` for a file name, since `.open` always closes a file
-  it opened, and without a block. `abandon(close_stream: false)` does the same for a writer from
-  `Writer.new`.
+  for you to close. Leave finishing to `.open`: calling `close` on what the block is given closes
+  your stream too, as it would without `close_stream: false`. It raises `ArgumentError` for a file
+  name, since `.open` always closes a file it opened, and without a block.
+  `abandon(close_stream: false)` does the same for a writer from `Writer.new`.
 * **When `.open` fails before the block runs**, for example because the file was encrypted with a
   key that is not configured, it closes a file it opened from a file name, and leaves a stream that
   was passed in open, since that stream is still yours. `Writer.open` has emptied the file by then,

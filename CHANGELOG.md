@@ -609,8 +609,9 @@ This project adheres to [Semantic Versioning](http://semver.org/).
   place of the first.
 
   An exception from the block now abandons the stream instead: nothing more is written, and the
-  file or stream is closed. So does killing the thread while the block runs, which raises nothing
-  in it, and used to finish the stream in the same way. A chunked stream then fails to read as
+  file or stream is closed. So does killing the thread while the block runs, or `Thread.exit` from
+  within it: neither raises anything in the block, and both used to finish the stream in the same
+  way. A chunked stream then fails to read as
   truncated, data that fitted in one chunk is not written at all, and under `aes-256-cbc` the
   stream is left without its final block. A `break` or `return` out of the block still finishes
   the stream, as does a block that only started once its thread was being killed, from an `ensure`

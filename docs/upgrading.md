@@ -289,8 +289,9 @@ raises, and data that fitted in one chunk leaves an empty file. Under `aes-256-c
 left without its final block, so reading it back either fails or returns less than was written,
 possibly nothing, since data still held by compression is never written. Code that rescued the
 exception and went on to use the partial file has to write the file again. Killing the thread while
-the block runs, which raises nothing in it, now abandons the stream in the same way. A `break` or
-`return` out of the block still finishes the stream. See
+the block runs, or `Thread.exit` from within it, neither of which raises anything in the block,
+now abandons the stream in the same way. A `break` or `return` out of the block still finishes the
+stream. See
 [Who closes what](files.html#who-closes-what).
 
 `Writer#write` raises `IOError` once the writer is closed, as `IO#write` does. It used to accept the

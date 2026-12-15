@@ -220,7 +220,7 @@ be set before the models are loaded. See [Rails](rails.html#keeping-values-out-o
 Encrypt and decrypt files and IO streams. See [Files](files.html) for the full treatment.
 
 ~~~ruby
-SymmetricEncryption::Writer.open(file_name_or_stream, compress: nil, **args) { |file| ... }
+SymmetricEncryption::Writer.open(file_name_or_stream, compress: nil, close_stream: true, **args) { |file| ... }
 SymmetricEncryption::Writer.write(file_name_or_stream, data, **args)
 SymmetricEncryption::Writer.encrypt(source:, target:, **args)
 
