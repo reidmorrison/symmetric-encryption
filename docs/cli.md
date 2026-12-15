@@ -145,7 +145,7 @@ script. When stdin is not a terminal it does not prompt at all, but it still nam
 | `-P`, `--prompt` | Prompt for a string to encrypt or decrypt instead of using a file. |
 | `-z`, `--compress` | Compress the output. Default when encrypting files. |
 | `-Z`, `--no-compress` | Do not compress. Default when encrypting strings. |
-| `--chunk-size BYTES` | Plain text bytes in each chunk of a file encrypted with an authenticated cipher, such as `aes-256-gcm`, by `--encrypt` or `--re-encrypt`. A power of two from 1024 to 16777216. Default: 65536. Other ciphers do not chunk, and ignore it. See [Choosing the chunk size](security.html#choosing-the-chunk-size). |
+| `--chunk-size BYTES` | Plain text bytes in each chunk of a file encrypted with an authenticated cipher, such as `aes-256-gcm`, by `--encrypt` or `--re-encrypt`. A power of two from 1024 to 16777216. Default: 65536. Other ciphers do not chunk, and ignore it. `--re-encrypt` skips a file already encrypted with the key version it would use, so that file keeps its chunk size. See [Choosing the chunk size](security.html#choosing-the-chunk-size). |
 | `-n`, `--new-password [SIZE]` | Generate a random URL-safe base64 password. Default size: 22. |
 | `-r`, `--re-encrypt [PATTERN]` | Re-encrypt matching files. Default: `**/*.{yml,rb}` |
 | `-V`, `--key-version NUMBER` | Cipher version to encrypt or re-encrypt with. Default: the primary cipher. |

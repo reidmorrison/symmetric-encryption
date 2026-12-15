@@ -80,6 +80,11 @@ module SymmetricEncryption
       SymmetricEncryption.cipher(buffer.getbyte(MAGIC_HEADER_SIZE))
     end
 
+    # Returns [String] which chunk sizes a header can record, for messages and help text.
+    def self.supported_chunk_sizes
+      "a power of two from #{2**MIN_CHUNK_SIZE_EXPONENT} to #{2**MAX_CHUNK_SIZE_EXPONENT} bytes"
+    end
+
     # Returns [Integer] the supplied chunk size, when a header can record it: a power of two
     # within the supported range.
     #
@@ -92,8 +97,7 @@ module SymmetricEncryption
 
       raise(
         SymmetricEncryption::CipherError,
-        "Chunk size #{chunk_size.inspect} is not supported. It has to be a power of two between " \
-        "#{2**MIN_CHUNK_SIZE_EXPONENT} and #{2**MAX_CHUNK_SIZE_EXPONENT} bytes."
+        "Chunk size #{chunk_size.inspect} is not supported. It has to be #{supported_chunk_sizes}."
       )
     end
 

@@ -42,7 +42,9 @@ module SymmetricEncryption
         @version    = version || SymmetricEncryption.cipher.version
         # Raises when there is no cipher with this version.
         @cipher     = SymmetricEncryption.cipher(@version)
-        @chunk_size = chunk_size
+        # Checked now rather than by the Writer for each whole file in turn, by which time other
+        # files may already have been rewritten.
+        @chunk_size = chunk_size && Header.verify_chunk_size!(chunk_size)
       end
 
       # Re-encrypt the supplied encrypted value with the new cipher

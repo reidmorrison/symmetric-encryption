@@ -40,6 +40,14 @@ module SymmetricEncryption
             assert_equal old_version, SymmetricEncryption::Utils::ReEncryptFiles.new(version: old_version).version
           end
 
+          it "raises when the chunk size cannot be used, before any file is touched" do
+            error = assert_raises(SymmetricEncryption::CipherError) do
+              SymmetricEncryption::Utils::ReEncryptFiles.new(chunk_size: 1000)
+            end
+
+            assert_includes error.message, "Chunk size 1000 is not supported"
+          end
+
           it "raises when the version is unknown" do
             error = assert_raises(SymmetricEncryption::CipherError) do
               SymmetricEncryption::Utils::ReEncryptFiles.new(version: 99)

@@ -117,9 +117,8 @@ module SymmetricEncryption
 
         opts.on "--chunk-size BYTES", Integer,
                 "Plain text bytes in each chunk of a file encrypted with an authenticated cipher, such as " \
-                "aes-256-gcm, when encrypting or re-encrypting files. A power of two from " \
-                "#{2**Header::MIN_CHUNK_SIZE_EXPONENT} to #{2**Header::MAX_CHUNK_SIZE_EXPONENT}. " \
-                "Default: #{Header::DEFAULT_CHUNK_SIZE}" do |bytes|
+                "aes-256-gcm, when encrypting or re-encrypting files. It has to be " \
+                "#{Header.supported_chunk_sizes}. Default: #{Header::DEFAULT_CHUNK_SIZE}" do |bytes|
           # Refused here, before anything is read or written, whatever the command and the cipher.
           @chunk_size = Header.verify_chunk_size!(bytes)
         end
