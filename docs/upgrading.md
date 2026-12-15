@@ -223,6 +223,26 @@ bug compressed them anyway. They are now left uncompressed. Files
 written before are unaffected and read back as before. Pass `compress: true` to keep compressing
 them.
 
+### `Writer.open` abandons the file when its block raises
+
+When the block given to `Writer.open` raised, the stream was finished anyway, so whatever had been
+written before the exception read back as the whole file, and under an authenticated cipher even
+passed authentication. `Writer.encrypt` and `Writer.write` did the same when copying failed part way
+through. The stream is now abandoned instead: nothing more is written, and the file or stream is
+closed. Reading a chunked stream back then raises, data that fitted in one chunk leaves an empty
+file, and under `aes-256-cbc` the stream is left without its final block. Code that rescued the
+exception and went on to use the partial file has to write the file again. A `break` or `return`
+out of the block still finishes the stream. See
+[Who closes what](files.html#who-closes-what).
+
+`Writer#write` raises `IOError` once the writer is closed, as `IO#write` does. It used to accept the
+data without writing it to the file, or under `aes-256-cbc` wrote it after the end of the stream,
+which left the file unreadable.
+
+`Reader.open` with a block no longer closes a stream that was passed to it when the data after the
+header is not valid gzip. It leaves a stream it did not open to the caller in every case, so close
+it yourself.
+
 ### Command line changes
 
 * `--cleanup-keys` names the key versions it is about to remove and asks before removing them,
