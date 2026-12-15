@@ -619,6 +619,12 @@ This project adheres to [Semantic Versioning](http://semver.org/).
   `Writer#abandon` does the same for a writer created with `new`. `Writer#write` now raises
   `IOError` once the writer is closed, as `IO#write` does. It used to accept the data, and under
   `aes-256-cbc` appended it after the end of the stream, which left the stream unreadable.
+- A block given to `Writer.open` that called `finish` on the `Zlib::GzipWriter` it was given, as
+  it is when compressing, the default, left the writer beneath it open, since `.open` took the
+  finished `GzipWriter` for a stream that the block had closed itself. The writer still held its
+  final block, or under an authenticated cipher such as `aes-256-gcm` its last chunk, so data that
+  fitted in one chunk was never written at all. `.open` now finishes the writer whenever the block
+  has not closed it.
 - `Writer.open` and `Reader.open` left open the file they had opened from a file name when they
   failed before handing over the writer or reader, for example on a `version:` that is not
   configured, a chunk size that cannot be used, a misspelt keyword, or a file encrypted with a key

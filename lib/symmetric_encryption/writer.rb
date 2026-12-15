@@ -180,15 +180,14 @@ module SymmetricEncryption
     private_class_method :yield_stream
 
     # Finishes the stream once the block given to `.open` is done with it, and closes the stream
-    # beneath it, unless `close_stream` is false. Leaves alone a stream that the block closed itself.
+    # beneath it, unless `close_stream` is false. Leaves alone a writer that the block closed itself.
     def self.finish_stream(file, writer, close_stream)
-      return if file.closed?
-      return file.close if close_stream
-
       # Writes zlib's trailer without closing the writer, as Zlib::GzipWriter#close would, since
-      # closing the writer closes the stream beneath it.
-      file.finish unless file.equal?(writer)
-      writer.close(false)
+      # that closes the stream beneath the writer whatever `close_stream` says.
+      file.finish unless file.equal?(writer) || file.closed?
+      # Also when the block finished the Zlib::GzipWriter itself, which leaves the writer beneath it
+      # open, holding the final block, or under an authenticated cipher, the last chunk.
+      writer.close(close_stream) unless writer.closed?
     end
     private_class_method :finish_stream
 

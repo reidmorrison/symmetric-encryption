@@ -469,6 +469,53 @@ class WriterTest < Minitest::Test
       end
     end
 
+    # Zlib::GzipWriter#finish leaves the writer beneath it open, which still holds the final block, or
+    # under an authenticated cipher, the last chunk, all of the data when it fits in one.
+    describe ".open when the block finishes its Zlib::GzipWriter" do
+      [true, false].each do |close_stream|
+        {"the configured aes-128-cbc" => {}, "aes-256-gcm" => {cipher_name: "aes-256-gcm"}}.each_pair do |name, args|
+          describe "close_stream: #{close_stream}, #{name}" do
+            it "finishes the writer beneath it" do
+              stream = StringIO.new(+"".b)
+              SymmetricEncryption::Writer.open(stream, close_stream: close_stream, **args) do |file|
+                file.write(@data_str)
+                file.finish
+              end
+
+              assert_equal close_stream, stream.closed?
+              assert_equal @data_str, SymmetricEncryption::Reader.read(StringIO.new(stream.string))
+            end
+
+            it "writes nothing more when the block then raises" do
+              stream  = StringIO.new(+"".b)
+              written = nil
+              error   = assert_raises(RuntimeError) do
+                SymmetricEncryption::Writer.open(stream, close_stream: close_stream, **args) do |file|
+                  file.write(@data_str)
+                  file.finish
+                  written = stream.string.bytesize
+                  raise "from the block"
+                end
+              end
+
+              assert_equal "from the block", error.message
+              assert_equal written, stream.string.bytesize
+              assert_equal close_stream, stream.closed?
+            end
+          end
+        end
+      end
+
+      it "finishes the writer beneath a file it opened from a file name" do
+        SymmetricEncryption::Writer.open(@file_name) do |file|
+          file.write(@data_str)
+          file.finish
+        end
+
+        assert_equal @data_str, SymmetricEncryption::Reader.read(@file_name)
+      end
+    end
+
     describe "#initialize" do
       it "requires a random iv when using a random key" do
         error = assert_raises(ArgumentError) do
