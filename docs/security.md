@@ -425,7 +425,7 @@ the required fields, or that the entire file is unreadable (not plain text)
 the request parameters written to the Rails logs.
 * Include `SymmetricEncryption::ActiveRecord::ExcludeFromJson` in a model to keep its encrypted
 attributes out of `as_json`, and therefore out of any API response rendered from the model.
-* See the [Frameworks Guide](rails.html) for both.
+* See [Rails](rails.html) for both.
 * Anywhere else that a decrypted value is written out is outside the scope of Symmetric Encryption.
     * Use features built into Rails to filter logged PII fields.
 
@@ -437,12 +437,16 @@ Review the `production` environment setting in the file `symmetric-encryption.ym
 * `ciphers` is the list of encryption keys active in that environment.
   * The first item in the list is the key being used to encrypt data.
   * Subsequent items, each with their own version number, are used to decrypt older data.
-  * `key_encrypting_key` is the `key-encrypting key`.
-    * Usually a 2048 bit RSA private key.
+  * `key_encrypting_key` is the `key-encrypting key`, held in the configuration file encrypted with
+    a third key, which is in the `.kekek` file that its own `key_filename` names. It uses the same
+    cipher as the `data-encrypting key`.
+  * With the AWS KMS or Google Cloud KMS keystore there is no `key_encrypting_key` entry. The
+    `key-encrypting key` is the master key, which never leaves the cloud.
 * `key_filename` is the file name of the `data-encrypting key`.
-  * This file was encrypted using the RSA public key contained in the `key-encrypting key` above. 
-* `cipher_name` is the encryption algorithm and block cipher in use.
-  * For example: `aes-256-cbc`, specifies AES 256 bit encryption and uses the CBC block cipher.
+  * This file was encrypted using the `key-encrypting key` above.
+* `cipher_name` is the encryption algorithm and mode in use.
+  * For example: `aes-256-gcm` specifies AES 256 bit encryption in GCM mode, which also detects any
+    change to the encrypted data.
 * `encoding` specifies how the encrypted data is encoded into a text form for storage.
   * For example:  `base64strict` specifies Base 64 encoding without the trailing newline.
   
@@ -460,8 +464,8 @@ does _not_ also have access to the `key-encrypting key`.
 
 3.5.3a
 
-* The `key-encrypting key` uses RSA 2048 bit encryption and therefore exceeds the strength
-  of the `data-encrypting key`.
+* The `key-encrypting key` uses the same cipher and key length as the `data-encrypting key`, so it
+  is at least as strong.
 * The `data-encrypting key` is always encrypted with the `key-encrypting key`.
 * The `data-encrypting key` must be placed on the system directly by a system administrator
   and must _not_ be included in the source code, or the source control repository.
@@ -473,8 +477,8 @@ does _not_ also have access to the `key-encrypting key`.
 
 3.5.3c
 
-* The `key-encrypting key` uses RSA 2048 bit encryption and therefore exceeds the strength
-  of the `data-encrypting key`.
+* The `key-encrypting key` uses the same cipher and key length as the `data-encrypting key`, so it
+  is at least as strong.
 * The `data-encrypting key` is always encrypted with the `key-encrypting key`.
 * The `data-encrypting key` must be placed on the system directly by a system administrator
   and must _not_ be included in the source code, or the source control repository.

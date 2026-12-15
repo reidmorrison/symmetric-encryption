@@ -41,7 +41,7 @@ A header is added regardless of `header:` whenever it is needed to decrypt the v
 
 ~~~ruby
 SymmetricEncryption.encrypt("Hello World")
-# => "QEVuQwAANIuPIXv/ii1IP1dF6T0NpQ=="
+# => "QEVuQwFIDAAdKZl6fo6G+hNVjI8QAD125lrvVOg8vZ50gzdBR/Zc4MHh5hKU7U6jEw=="
 
 SymmetricEncryption.encrypt(21, type: :integer)
 SymmetricEncryption.encrypt("Hello World", random_iv: true, compress: true)
@@ -102,7 +102,7 @@ Intended for configuration files that hold passwords for several environments, w
 environment holds the key for only one of them:
 
 ~~~yaml
-password: <%= SymmetricEncryption.try_decrypt("QEVuQwJAEACOYREfF1cAXU0B...") %>
+password: <%= SymmetricEncryption.try_decrypt("QEVuQwFIDABejQxDgdzufIQI...") %>
 ~~~
 
 The value it returns should not be relied upon, since it is possible to decrypt data with the wrong
@@ -118,7 +118,7 @@ Returns whether the value was encrypted by this library, by looking for the head
 attempt to decrypt, so it is cheap and does not need the right key.
 
 ~~~ruby
-SymmetricEncryption.encrypted?("QEVuQwAANIuPIXv/ii1IP1dF6T0NpQ==")
+SymmetricEncryption.encrypted?("QEVuQwFIDAAdKZl6fo6G+hNVjI8QAD125lrvVOg8vZ50gzdBR/Zc4MHh5hKU7U6jEw==")
 # => true
 SymmetricEncryption.encrypted?("Hello World")
 # => false

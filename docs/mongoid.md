@@ -45,7 +45,7 @@ MongoDB holds only the encrypted value:
 ~~~javascript
 {
   "name" : "Jack",
-  "encrypted_bank_account_number" : "QEVuQwJAEACOYREfF1cAXU0B8Xre7bISBCV415agBWeiX6cF1boT2g=="
+  "encrypted_bank_account_number" : "QEVuQwFIDAAZSD6syc7T0pYRWEAQADyR2dDWUUJrOTnyWMR8ozQo/EQK0g=="
 }
 ~~~
 
@@ -78,12 +78,12 @@ class User
 end
 ~~~
 
-* `type:` — what the decrypted value is coerced to. See the table in the
+* `type:`: what the decrypted value is coerced to. See the table in the
   [Guide](guide.html#step-4-choose-the-type). Default: `:string`
-* `random_iv:` — a new random initialization vector on every write. Default: `false`
-* `compress:` — compress before encrypting. Worth it only for large values. Default: `false`
-* `version:` — encrypt with a specific configured cipher rather than the primary one.
-* `decrypt_as:` — the name to give the generated accessors.
+* `random_iv:`: a new random initialization vector on every write. Default: `false`
+* `compress:`: compress before encrypting. Worth it only for large values. Default: `false`
+* `version:`: encrypt with a specific configured cipher rather than the primary one.
+* `decrypt_as:`: the name to give the generated accessors.
 
 Note that `random_iv` defaults to **`false`** here, the opposite of the Active Record attribute type.
 Turn it on for any field you do not query:

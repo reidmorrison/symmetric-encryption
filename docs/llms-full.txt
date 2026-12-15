@@ -68,13 +68,13 @@ Before generating any keys, you can try the library with a throwaway key. Paste 
 require "symmetric_encryption"
 
 SymmetricEncryption.cipher = SymmetricEncryption::Cipher.new(
-  key:         "1234567890ABCDEF",
-  iv:          "1234567890ABCDEF",
-  cipher_name: "aes-128-cbc"
+  key:         "1234567890ABCDEF1234567890ABCDEF",
+  iv:          "1234567890AB",
+  cipher_name: "aes-256-gcm"
 )
 
 encrypted = SymmetricEncryption.encrypt("Hello World")
-# => "QEVuQwAANIuPIXv/ii1IP1dF6T0NpQ=="
+# => "QEVuQwBIDAAdKZl6fo6G+hNVjI8QAJ4Gsc0EEcPQPn1rSShzcGVc4MHh5hKU7U6jEw=="
 
 SymmetricEncryption.decrypt(encrypted)
 # => "Hello World"
@@ -123,7 +123,7 @@ While the database holds ciphertext:
 
 ~~~sql
 SELECT ssn FROM people;
--- QEVuQwJAEACOYREfF1cAXU0B8Xre7bISBCV415agBWeiX6cF1boT2g==
+-- QEVuQwFIDAD+zUoP943kuKUKkusQADHH1pWv4FZogkCP/pD8lCA/gYxvxoIm5MA=
 ~~~
 
 Continue with the [Guide](guide.html), which builds up from here one step at a time.
@@ -222,9 +222,9 @@ You do not need a configuration file to try the library. Set a cipher by hand wi
 require "symmetric_encryption"
 
 SymmetricEncryption.cipher = SymmetricEncryption::Cipher.new(
-  key:         "1234567890ABCDEF",
-  iv:          "1234567890ABCDEF",
-  cipher_name: "aes-128-cbc"
+  key:         "1234567890ABCDEF1234567890ABCDEF",
+  iv:          "1234567890AB",
+  cipher_name: "aes-256-gcm"
 )
 ~~~
 
@@ -232,7 +232,7 @@ Now encrypt and decrypt:
 
 ~~~ruby
 encrypted = SymmetricEncryption.encrypt("Hello World")
-# => "QEVuQwAANIuPIXv/ii1IP1dF6T0NpQ=="
+# => "QEVuQwBIDAAdKZl6fo6G+hNVjI8QAJ4Gsc0EEcPQPn1rSShzcGVc4MHh5hKU7U6jEw=="
 
 SymmetricEncryption.decrypt(encrypted)
 # => "Hello World"
@@ -327,7 +327,7 @@ The database holds only ciphertext:
 
 ~~~sql
 SELECT name, ssn FROM people;
--- Jack | QEVuQwJAEACOYREfF1cAXU0B8Xre7bISBCV415agBWeiX6cF1boT2g==
+-- Jack | QEVuQwFIDAD+zUoP943kuKUKkusQADHH1pWv4FZogkCP/pD8lCA/gYxvxoIm5MA=
 ~~~
 
 Using Mongoid instead? See [Mongoid](mongoid.html), which uses a `field ... encrypted: true` option
@@ -429,11 +429,15 @@ model's `filter_attributes` when it is declared:
 
 ~~~ruby
 person.inspect
-# => #<Person id: 1, name: "Jack", ssn: [FILTERED], age: [FILTERED]>
+# => #<Person id: 1, name: "Jack", ssn: [FILTERED], age: [FILTERED], date_of_birth: [FILTERED]>
 
 Person.filter_attributes
-# => [:ssn, :age]
+# => [:passw, :secret, :token, ..., :ssn, :age, :date_of_birth]
 ~~~
+
+`filter_attributes` starts with the application's own `config.filter_parameters`, which Active
+Record copies into every model, and each encrypted attribute is added to it unless it is there
+already.
 
 This also adds `"person.ssn"` to the application's `config.filter_parameters`, so the value is
 filtered out of request parameters in the logs too.
@@ -485,7 +489,7 @@ production:
   adapter:  postgresql
   database: my_app_production
   username: my_app
-  password: <%= SymmetricEncryption.try_decrypt("QEVuQwJAEACOYREfF1cAXU0B8Xre7bISBCV415agBWeiX6cF1boT2g==") %>
+  password: <%= SymmetricEncryption.try_decrypt("QEVuQwFIDABejQxDgdzufIQIlAoQAI6Bpq4m88levL/K44+9pU3XRr6CSEeGX/hCzw==") %>
 ~~~
 
 `try_decrypt` rather than `decrypt`: it returns `nil` instead of raising when the value cannot be
@@ -1270,7 +1274,7 @@ class Person < ActiveRecord::Base
 end
 
 Person.create!(age: 2019)
-# => PG::InvalidTextRepresentation: ERROR: invalid input syntax for integer: "QEVuQwJAEABHjHWXKblm..."
+# => PG::InvalidTextRepresentation: ERROR: invalid input syntax for integer: "QEVuQwFIDADao2Q+6Oxl..."
 ~~~
 
 MySQL raises a similar error in strict mode, and quietly stores a zero when it is not. SQLite accepts
@@ -1323,7 +1327,7 @@ end
 
 organisation.requests.count
 # SELECT COUNT(*) FROM "requests" WHERE "requests"."organisation_id" = $1
-#   [["organisation_id", "QEVuQwJAEAADf7A6+JiS1XNImGA6PldIrRSddbiZiz1NiSxw2KikLA=="]]
+#   [["organisation_id", "QEVuQwFIDAD72dJtpXi835Yg7VcQAKhAu7h/TOe+fn8eBKzmLiL+0w=="]]
 ~~~
 
 Against the `integer` column a foreign key normally has, PostgreSQL rejects that value with
@@ -1513,7 +1517,7 @@ MongoDB holds only the encrypted value:
 ~~~javascript
 {
   "name" : "Jack",
-  "encrypted_bank_account_number" : "QEVuQwJAEACOYREfF1cAXU0B8Xre7bISBCV415agBWeiX6cF1boT2g=="
+  "encrypted_bank_account_number" : "QEVuQwFIDAAZSD6syc7T0pYRWEAQADyR2dDWUUJrOTnyWMR8ozQo/EQK0g=="
 }
 ~~~
 
@@ -1546,12 +1550,12 @@ class User
 end
 ~~~
 
-* `type:` — what the decrypted value is coerced to. See the table in the
+* `type:`: what the decrypted value is coerced to. See the table in the
   [Guide](guide.html#step-4-choose-the-type). Default: `:string`
-* `random_iv:` — a new random initialization vector on every write. Default: `false`
-* `compress:` — compress before encrypting. Worth it only for large values. Default: `false`
-* `version:` — encrypt with a specific configured cipher rather than the primary one.
-* `decrypt_as:` — the name to give the generated accessors.
+* `random_iv:`: a new random initialization vector on every write. Default: `false`
+* `compress:`: compress before encrypting. Worth it only for large values. Default: `false`
+* `version:`: encrypt with a specific configured cipher rather than the primary one.
+* `decrypt_as:`: the name to give the generated accessors.
 
 Note that `random_iv` defaults to **`false`** here, the opposite of the Active Record attribute type.
 Turn it on for any field you do not query:
@@ -1968,16 +1972,20 @@ worthwhile.
 
 ## Reading files encrypted without a header
 
-Files written by other tools, or by `Writer` with `header: false`, carry no version information.
-Supply the cipher version explicitly when reading them:
+Files written by other tools, or by `Writer` with `header: false, random_key: false,
+random_iv: false` and an unauthenticated cipher, carry no version information. `header: false` on
+its own leaves the header in place, since a random key or iv, or compression, cannot be read back
+without one. Supply the cipher version explicitly when reading them:
 
 ~~~ruby
 SymmetricEncryption::Reader.read("legacy.enc", version: 0)
 ~~~
 
-Symmetric Encryption never guesses which cipher to use. Decrypting with the wrong key can appear
-to succeed and return meaningless data, so a file with no header and no `version` uses the
-current primary cipher and fails loudly if that is not the one it was encrypted with.
+Symmetric Encryption never guesses which cipher to use, so a file with no header and no
+`version` is read with the current primary cipher. If that is not the cipher it was encrypted
+with, an `aes-256-cbc` primary usually raises an error, but can appear to succeed and return
+meaningless data instead. An authenticated primary cipher refuses a file with no header at
+all.
 
 ## Next steps
 
@@ -2999,7 +3007,7 @@ the required fields, or that the entire file is unreadable (not plain text)
 the request parameters written to the Rails logs.
 * Include `SymmetricEncryption::ActiveRecord::ExcludeFromJson` in a model to keep its encrypted
 attributes out of `as_json`, and therefore out of any API response rendered from the model.
-* See the [Frameworks Guide](rails.html) for both.
+* See [Rails](rails.html) for both.
 * Anywhere else that a decrypted value is written out is outside the scope of Symmetric Encryption.
     * Use features built into Rails to filter logged PII fields.
 
@@ -3011,12 +3019,16 @@ Review the `production` environment setting in the file `symmetric-encryption.ym
 * `ciphers` is the list of encryption keys active in that environment.
   * The first item in the list is the key being used to encrypt data.
   * Subsequent items, each with their own version number, are used to decrypt older data.
-  * `key_encrypting_key` is the `key-encrypting key`.
-    * Usually a 2048 bit RSA private key.
+  * `key_encrypting_key` is the `key-encrypting key`, held in the configuration file encrypted with
+    a third key, which is in the `.kekek` file that its own `key_filename` names. It uses the same
+    cipher as the `data-encrypting key`.
+  * With the AWS KMS or Google Cloud KMS keystore there is no `key_encrypting_key` entry. The
+    `key-encrypting key` is the master key, which never leaves the cloud.
 * `key_filename` is the file name of the `data-encrypting key`.
-  * This file was encrypted using the RSA public key contained in the `key-encrypting key` above. 
-* `cipher_name` is the encryption algorithm and block cipher in use.
-  * For example: `aes-256-cbc`, specifies AES 256 bit encryption and uses the CBC block cipher.
+  * This file was encrypted using the `key-encrypting key` above.
+* `cipher_name` is the encryption algorithm and mode in use.
+  * For example: `aes-256-gcm` specifies AES 256 bit encryption in GCM mode, which also detects any
+    change to the encrypted data.
 * `encoding` specifies how the encrypted data is encoded into a text form for storage.
   * For example:  `base64strict` specifies Base 64 encoding without the trailing newline.
   
@@ -3034,8 +3046,8 @@ does _not_ also have access to the `key-encrypting key`.
 
 3.5.3a
 
-* The `key-encrypting key` uses RSA 2048 bit encryption and therefore exceeds the strength
-  of the `data-encrypting key`.
+* The `key-encrypting key` uses the same cipher and key length as the `data-encrypting key`, so it
+  is at least as strong.
 * The `data-encrypting key` is always encrypted with the `key-encrypting key`.
 * The `data-encrypting key` must be placed on the system directly by a system administrator
   and must _not_ be included in the source code, or the source control repository.
@@ -3047,8 +3059,8 @@ does _not_ also have access to the `key-encrypting key`.
 
 3.5.3c
 
-* The `key-encrypting key` uses RSA 2048 bit encryption and therefore exceeds the strength
-  of the `data-encrypting key`.
+* The `key-encrypting key` uses the same cipher and key length as the `data-encrypting key`, so it
+  is at least as strong.
 * The `data-encrypting key` is always encrypted with the `key-encrypting key`.
 * The `data-encrypting key` must be placed on the system directly by a system administrator
   and must _not_ be included in the source code, or the source control repository.
@@ -3506,7 +3518,7 @@ A header is added regardless of `header:` whenever it is needed to decrypt the v
 
 ~~~ruby
 SymmetricEncryption.encrypt("Hello World")
-# => "QEVuQwAANIuPIXv/ii1IP1dF6T0NpQ=="
+# => "QEVuQwFIDAAdKZl6fo6G+hNVjI8QAD125lrvVOg8vZ50gzdBR/Zc4MHh5hKU7U6jEw=="
 
 SymmetricEncryption.encrypt(21, type: :integer)
 SymmetricEncryption.encrypt("Hello World", random_iv: true, compress: true)
@@ -3567,7 +3579,7 @@ Intended for configuration files that hold passwords for several environments, w
 environment holds the key for only one of them:
 
 ~~~yaml
-password: <%= SymmetricEncryption.try_decrypt("QEVuQwJAEACOYREfF1cAXU0B...") %>
+password: <%= SymmetricEncryption.try_decrypt("QEVuQwFIDABejQxDgdzufIQI...") %>
 ~~~
 
 The value it returns should not be relied upon, since it is possible to decrypt data with the wrong
@@ -3583,7 +3595,7 @@ Returns whether the value was encrypted by this library, by looking for the head
 attempt to decrypt, so it is cheap and does not need the right key.
 
 ~~~ruby
-SymmetricEncryption.encrypted?("QEVuQwAANIuPIXv/ii1IP1dF6T0NpQ==")
+SymmetricEncryption.encrypted?("QEVuQwFIDAAdKZl6fo6G+hNVjI8QAD125lrvVOg8vZ50gzdBR/Zc4MHh5hKU7U6jEw==")
 # => true
 SymmetricEncryption.encrypted?("Hello World")
 # => false

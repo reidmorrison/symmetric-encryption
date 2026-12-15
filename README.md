@@ -51,16 +51,16 @@ here one step at a time.
 
 ## Documentation
 
-* [Guide](https://encryption.reidmorrison.com/guide.html) — the library, one step at a time.
-* [Configuration](https://encryption.reidmorrison.com/configuration.html) — the configuration file and every keystore.
-* [Rails](https://encryption.reidmorrison.com/rails.html) — encrypted Active Record attributes.
-* [Mongoid](https://encryption.reidmorrison.com/mongoid.html) — encrypted Mongoid fields.
-* [Files](https://encryption.reidmorrison.com/files.html) — encrypted files and streams.
-* [Command Line](https://encryption.reidmorrison.com/cli.html) — the `symmetric-encryption` command.
-* [Key Rotation](https://encryption.reidmorrison.com/key_rotation.html) — introducing a new key without downtime.
-* [Security](https://encryption.reidmorrison.com/security.html) — authenticated encryption and PCI compliance.
-* [Upgrading](https://encryption.reidmorrison.com/upgrading.html) — what changes between major versions.
-* [API](https://encryption.reidmorrison.com/api.html) — the method reference.
+* [Guide](https://encryption.reidmorrison.com/guide.html): the library, one step at a time.
+* [Configuration](https://encryption.reidmorrison.com/configuration.html): the configuration file and every keystore.
+* [Rails](https://encryption.reidmorrison.com/rails.html): encrypted Active Record attributes.
+* [Mongoid](https://encryption.reidmorrison.com/mongoid.html): encrypted Mongoid fields.
+* [Files](https://encryption.reidmorrison.com/files.html): encrypted files and streams.
+* [Command Line](https://encryption.reidmorrison.com/cli.html): the `symmetric-encryption` command.
+* [Key Rotation](https://encryption.reidmorrison.com/key_rotation.html): introducing a new key without downtime.
+* [Security](https://encryption.reidmorrison.com/security.html): authenticated encryption and PCI compliance.
+* [Upgrading](https://encryption.reidmorrison.com/upgrading.html): what changes between major versions.
+* [API](https://encryption.reidmorrison.com/api.html): the method reference.
 
 ## Supported versions
 

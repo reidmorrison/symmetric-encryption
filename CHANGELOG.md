@@ -135,8 +135,8 @@ This project adheres to [Semantic Versioning](http://semver.org/).
   therefore filters its encrypted attributes but not the attributes named in
   `config.filter_parameters`. Active Record's own encryption copies the list at declaration time in
   exactly the same way. See the
-  [Frameworks Guide](https://encryption.reidmorrison.com/frameworks.html) for what to do in a model
-  that is loaded that early.
+  [Rails Guide](https://encryption.reidmorrison.com/rails.html#one-caveat-about-load-order) for what
+  to do in a model that is loaded that early.
 - A key or iv of the wrong length is refused when the configuration is loaded, instead of by
   OpenSSL the first time it is used, which for a secondary cipher that nothing reads, or for an
   `iv` that every value replaces with a random one, could be never. A configuration that started
@@ -196,8 +196,8 @@ This project adheres to [Semantic Versioning](http://semver.org/).
 
 ### Added
 
-- Authenticated encryption, by setting `cipher_name` to `aes-256-gcm`. `aes-256-cbc`, the default,
-  keeps data secret but does not detect changes to it: anyone who can write to an encrypted value
+- Authenticated encryption, by setting `cipher_name` to `aes-256-gcm`. `aes-256-cbc`, the default
+  when a cipher entry leaves out `cipher_name`, keeps data secret but does not detect changes to it: anyone who can write to an encrypted value
   can change it, and `decrypt` returns whatever those changed bytes decrypt to. An authenticated
   cipher produces an auth tag, which is checked on the way back in, so decryption fails instead of
   returning data that was tampered with.
@@ -252,8 +252,9 @@ This project adheres to [Semantic Versioning](http://semver.org/).
     or the same host after its zlib changes, cannot look up compressed values stored before.
   - Files and streams are authenticated a chunk at a time, so that they are verified as they are
     read rather than only once all of the data has been read. See below.
+  - `SymmetricEncryption::Cipher#authenticated?` says whether a cipher is an authenticated one.
 
-  See the [Authenticated Encryption Guide](https://encryption.reidmorrison.com/authenticated_encryption.html).
+  See the [Security Guide](https://encryption.reidmorrison.com/security.html#authenticated-encryption).
 
 - Files and streams encrypted with an authenticated cipher are split into chunks, each carrying
   its own auth tag. The auth tag of a whole stream only exists once everything has been
@@ -292,7 +293,8 @@ This project adheres to [Semantic Versioning](http://semver.org/).
   Every stream is encrypted with a key of its own, held in its header encrypted with the global
   cipher, so `random_key: false` is refused for an authenticated cipher, as `random_iv: false`
   is: the nonce of each chunk holds only a 7 byte random prefix, which streams sharing one key
-  would soon repeat.
+  would soon repeat. For the same reason an authenticated stream always has a header, and
+  `header: false` is ignored.
 
   Streams encrypted with an unauthenticated cipher are written and read exactly as before, byte
   for byte, and `test/benchmark_streams.rb` measures that they are no slower.
@@ -341,7 +343,7 @@ This project adheres to [Semantic Versioning](http://semver.org/).
   leaves the values already written readable, since each one records the version it was
   encrypted with.
 
-  See the [Multiple Ciphers Guide](https://encryption.reidmorrison.com/multiple_ciphers.html).
+  See [Different keys for different data](https://encryption.reidmorrison.com/key_rotation.html#different-keys-for-different-data).
 
 - `--cleanup-keys` names the key versions it is about to remove and asks before removing them.
   Every version in the configuration file looks alike from the command line, whether it is an
@@ -389,7 +391,7 @@ This project adheres to [Semantic Versioning](http://semver.org/).
   handles afterwards with the block's key. Work handed to another thread, a thread pool or a
   background job runs without the scope and has to set it again.
 
-  See the [Multiple Ciphers Guide](https://encryption.reidmorrison.com/multiple_ciphers.html).
+  See [A key per customer](https://encryption.reidmorrison.com/key_rotation.html#a-key-per-customer).
 
 - `SymmetricEncryption::ActiveRecord::RailsEncryptor` reads values that Symmetric Encryption
   encrypted, from inside Active Record encryption, so that an application can move its encrypted
@@ -412,7 +414,7 @@ This project adheres to [Semantic Versioning](http://semver.org/).
   decrypted before Rails finishes booting, keys held in AWS KMS or Google Cloud KMS, and rotating
   the key of a value that has to stay queryable, which Active Record encryption cannot do.
 
-  See the [Rails Encryption Guide](https://encryption.reidmorrison.com/rails_encryption.html).
+  See [Migrating to Active Record encryption](https://encryption.reidmorrison.com/rails.html#migrating-to-active-record-encryption).
 
 - `SymmetricEncryption::ActiveRecord::ExcludeFromJson` keeps encrypted attributes out of the JSON
   representation of a model, so that they cannot be leaked by `render json: @person`. Also issue
@@ -435,7 +437,7 @@ This project adheres to [Semantic Versioning](http://semver.org/).
   has to keep working, and because Active Record's own `encrypts` renders decrypted values into JSON
   as well. Once included, `as_json(only: %i[ssn])` does not bring the attribute back either.
   Rendering it takes asking for it by name, with `as_json(methods: :ssn)`. See the
-  [Frameworks Guide](https://encryption.reidmorrison.com/frameworks.html).
+  [Rails Guide](https://encryption.reidmorrison.com/rails.html#rendering-json).
 
 - The keystores that hold their keys in files now accept the permissions, owner and group those key
   files are allowed to have, so that Symmetric Encryption can be run where something other than the
@@ -525,6 +527,9 @@ This project adheres to [Semantic Versioning](http://semver.org/).
   `.open` hands back a `Zlib::GzipReader` in that case and its `closed?` is public. `Reader.read`
   and `Reader.decrypt` inherited the leak. `Reader#closed?` is now public, which is also what
   callers checking whether a reader is still open would expect. Issue #93.
+
+  The block form therefore now closes a stream the caller passed in, as `Writer.open` always has
+  and as both have always documented. Use `Reader.new` and `close(false)` to keep it open.
 - `SymmetricEncryption::Writer.open` compressed every file, including targets named `.zip`, `.gz`
   and `.xlsx`, whose contents are compressed already. It has documented since v4.1.0 that
   compression defaults to off for those extensions, but the check ran against the open `File`
@@ -583,6 +588,12 @@ This project adheres to [Semantic Versioning](http://semver.org/).
   themselves.
 - `SymmetricEncryption.encrypt(value, type: :json)` failed with `NoMethodError` in applications
   that had not already loaded the `json` standard library. `Coerce` now requires it.
+- A decrypted `:json` value is parsed with `JSON.parse` rather than `JSON.load`. `JSON.load` is
+  meant for trusted input: by default it builds an object of the class that a `json_class` key in
+  the data names, for any class that defines `json_create`, which the json gem has deprecated, and
+  it accepts `NaN` and `Infinity`, which `to_json` refuses to write. Anything this gem encrypted
+  as `:json` reads back the same. A value written some other way that only `JSON.load` could read
+  now raises `JSON::ParserError`.
 - `Writer#write` returned `data.length` after coercing the value with `to_s`, so writing anything
   that is not a String raised `NoMethodError`. It now returns the number of bytes written.
 - `SymmetricEncryption.encrypted?` returned `false` for correctly encrypted values after the

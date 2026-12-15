@@ -25,9 +25,9 @@ You do not need a configuration file to try the library. Set a cipher by hand wi
 require "symmetric_encryption"
 
 SymmetricEncryption.cipher = SymmetricEncryption::Cipher.new(
-  key:         "1234567890ABCDEF",
-  iv:          "1234567890ABCDEF",
-  cipher_name: "aes-128-cbc"
+  key:         "1234567890ABCDEF1234567890ABCDEF",
+  iv:          "1234567890AB",
+  cipher_name: "aes-256-gcm"
 )
 ~~~
 
@@ -35,7 +35,7 @@ Now encrypt and decrypt:
 
 ~~~ruby
 encrypted = SymmetricEncryption.encrypt("Hello World")
-# => "QEVuQwAANIuPIXv/ii1IP1dF6T0NpQ=="
+# => "QEVuQwBIDAAdKZl6fo6G+hNVjI8QAJ4Gsc0EEcPQPn1rSShzcGVc4MHh5hKU7U6jEw=="
 
 SymmetricEncryption.decrypt(encrypted)
 # => "Hello World"
@@ -130,7 +130,7 @@ The database holds only ciphertext:
 
 ~~~sql
 SELECT name, ssn FROM people;
--- Jack | QEVuQwJAEACOYREfF1cAXU0B8Xre7bISBCV415agBWeiX6cF1boT2g==
+-- Jack | QEVuQwFIDAD+zUoP943kuKUKkusQADHH1pWv4FZogkCP/pD8lCA/gYxvxoIm5MA=
 ~~~
 
 Using Mongoid instead? See [Mongoid](mongoid.html), which uses a `field ... encrypted: true` option
@@ -232,11 +232,15 @@ model's `filter_attributes` when it is declared:
 
 ~~~ruby
 person.inspect
-# => #<Person id: 1, name: "Jack", ssn: [FILTERED], age: [FILTERED]>
+# => #<Person id: 1, name: "Jack", ssn: [FILTERED], age: [FILTERED], date_of_birth: [FILTERED]>
 
 Person.filter_attributes
-# => [:ssn, :age]
+# => [:passw, :secret, :token, ..., :ssn, :age, :date_of_birth]
 ~~~
+
+`filter_attributes` starts with the application's own `config.filter_parameters`, which Active
+Record copies into every model, and each encrypted attribute is added to it unless it is there
+already.
 
 This also adds `"person.ssn"` to the application's `config.filter_parameters`, so the value is
 filtered out of request parameters in the logs too.
@@ -288,7 +292,7 @@ production:
   adapter:  postgresql
   database: my_app_production
   username: my_app
-  password: <%= SymmetricEncryption.try_decrypt("QEVuQwJAEACOYREfF1cAXU0B8Xre7bISBCV415agBWeiX6cF1boT2g==") %>
+  password: <%= SymmetricEncryption.try_decrypt("QEVuQwFIDABejQxDgdzufIQIlAoQAI6Bpq4m88levL/K44+9pU3XRr6CSEeGX/hCzw==") %>
 ~~~
 
 `try_decrypt` rather than `decrypt`: it returns `nil` instead of raising when the value cannot be

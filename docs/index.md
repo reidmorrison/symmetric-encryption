@@ -63,13 +63,13 @@ Before generating any keys, you can try the library with a throwaway key. Paste 
 require "symmetric_encryption"
 
 SymmetricEncryption.cipher = SymmetricEncryption::Cipher.new(
-  key:         "1234567890ABCDEF",
-  iv:          "1234567890ABCDEF",
-  cipher_name: "aes-128-cbc"
+  key:         "1234567890ABCDEF1234567890ABCDEF",
+  iv:          "1234567890AB",
+  cipher_name: "aes-256-gcm"
 )
 
 encrypted = SymmetricEncryption.encrypt("Hello World")
-# => "QEVuQwAANIuPIXv/ii1IP1dF6T0NpQ=="
+# => "QEVuQwBIDAAdKZl6fo6G+hNVjI8QAJ4Gsc0EEcPQPn1rSShzcGVc4MHh5hKU7U6jEw=="
 
 SymmetricEncryption.decrypt(encrypted)
 # => "Hello World"
@@ -118,7 +118,7 @@ While the database holds ciphertext:
 
 ~~~sql
 SELECT ssn FROM people;
--- QEVuQwJAEACOYREfF1cAXU0B8Xre7bISBCV415agBWeiX6cF1boT2g==
+-- QEVuQwFIDAD+zUoP943kuKUKkusQADHH1pWv4FZogkCP/pD8lCA/gYxvxoIm5MA=
 ~~~
 
 Continue with the [Guide](guide.html), which builds up from here one step at a time.

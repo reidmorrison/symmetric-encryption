@@ -224,7 +224,7 @@ class Person < ActiveRecord::Base
 end
 
 Person.create!(age: 2019)
-# => PG::InvalidTextRepresentation: ERROR: invalid input syntax for integer: "QEVuQwJAEABHjHWXKblm..."
+# => PG::InvalidTextRepresentation: ERROR: invalid input syntax for integer: "QEVuQwFIDADao2Q+6Oxl..."
 ~~~
 
 MySQL raises a similar error in strict mode, and quietly stores a zero when it is not. SQLite accepts
@@ -277,7 +277,7 @@ end
 
 organisation.requests.count
 # SELECT COUNT(*) FROM "requests" WHERE "requests"."organisation_id" = $1
-#   [["organisation_id", "QEVuQwJAEAADf7A6+JiS1XNImGA6PldIrRSddbiZiz1NiSxw2KikLA=="]]
+#   [["organisation_id", "QEVuQwFIDAD72dJtpXi835Yg7VcQAKhAu7h/TOe+fn8eBKzmLiL+0w=="]]
 ~~~
 
 Against the `integer` column a foreign key normally has, PostgreSQL rejects that value with
