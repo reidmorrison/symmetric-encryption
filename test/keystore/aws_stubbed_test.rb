@@ -212,8 +212,8 @@ module SymmetricEncryption
           end
 
           it "leaves development and test alone, since they hold their key in the config file" do
-            assert_equal SymmetricEncryption::Keystore.dev_config, key_rotation[:development]
-            assert_equal SymmetricEncryption::Keystore.dev_config, key_rotation[:test]
+            assert_equal SymmetricEncryption::Keystore.dev_config(cipher_name: "aes-256-cbc"), key_rotation[:development]
+            assert_equal SymmetricEncryption::Keystore.dev_config(cipher_name: "aes-256-cbc"), key_rotation[:test]
           end
 
           it "writes to the supplied key path and regions instead" do

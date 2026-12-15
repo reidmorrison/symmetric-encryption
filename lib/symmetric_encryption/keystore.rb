@@ -11,7 +11,14 @@ module SymmetricEncryption
     # @formatter:on
 
     # Returns [Hash] a new keystore configuration after generating data keys for each environment.
-    def self.generate_data_keys(keystore:, environments: %i[development test release production], **args)
+    #
+    # Params:
+    #   cipher_name: [String]
+    #     The cipher to generate the keys for.
+    #     Default: aes-256-gcm, which is authenticated, so that a value that has been changed fails
+    #     to decrypt rather than decrypting to whatever the changed bytes produce.
+    def self.generate_data_keys(keystore:, environments: %i[development test release production],
+                                cipher_name: "aes-256-gcm", **args)
       keystore_class = keystore.is_a?(Symbol) || keystore.is_a?(String) ? constantize_symbol(keystore) : keystore
 
       configs = {}
@@ -19,9 +26,9 @@ module SymmetricEncryption
         environment          = environment.to_sym
         configs[environment] =
           if %i[development test].include?(environment)
-            dev_config
+            dev_config(cipher_name: cipher_name)
           else
-            cfg = keystore_class.generate_data_key(environment: environment, **args)
+            cfg = keystore_class.generate_data_key(environment: environment, cipher_name: cipher_name, **args)
             {
               ciphers: [cfg]
             }
@@ -60,6 +67,13 @@ module SymmetricEncryption
     #   keystore: [Symbol]
     #     If supplied, changes the keystore during key rotation.
     #
+    #   cipher_name: [String]
+    #     If supplied, the cipher to generate the new keys for, which is how an application moves to
+    #     another cipher, such as from aes-256-cbc to aes-256-gcm. The current keys stay in the
+    #     configuration, so that every value they encrypted with a header, which names the key that
+    #     encrypted it, is still readable.
+    #     Default: the cipher of each environment's current key.
+    #
     #   key_path: [String]
     #     If supplied, writes the new key files to this path instead of alongside the current ones.
     #
@@ -70,8 +84,13 @@ module SymmetricEncryption
     # Notes:
     # * iv_filename is no longer supported and is removed when creating a new random cipher.
     #     * `iv` does not need to be encrypted and is included in the clear.
+    # * The new key keeps what `Config.settings_shared_by_ciphers` says every cipher in an
+    #   environment has to share with the others, such as a non-default `encoding`.
+    # * The new key always adds a header, even when the current key was set not to with
+    #   `always_add_header: false`. The header is what tells the new key's values apart from the
+    #   values the current key encrypted without one.
     def self.rotate_keys!(full_config, app_name:, environments: [], rolling_deploy: false, keystore: nil,
-                          key_path: nil, regions: nil)
+                          cipher_name: nil, key_path: nil, regions: nil)
       full_config.each_pair do |environment, cfg|
         # Only rotate keys for specified environments. Default, all
         next if !environments.empty? && !environments.include?(environment.to_sym)
@@ -85,27 +104,16 @@ module SymmetricEncryption
         # to generate a new key from.
         next if config[:key]
 
-        cipher_name = config[:cipher_name] || "aes-256-cbc"
-
-        current_keystore_class = keystore_for(config)
-        keystore_class         = keystore ? constantize_symbol(keystore) : current_keystore_class
-
-        args = {
-          cipher_name: cipher_name,
+        new_data_key = next_data_key(
+          config,
           app_name:    app_name,
+          environment: environment,
           version:     version,
-          environment: environment
-        }
-        # Where the current keys live, so that the new keys are written alongside them. Read from
-        # the keystore the config describes, which is still the source when migrating to another.
-        args.merge!(current_keystore_class.rotate_args(config))
-        # Supplied values win, since they are how the destination is changed.
-        args[:key_path] = key_path if key_path
-        args[:regions]  = regions if regions && !regions.empty?
-        # Carry over what the current key files are expected to look like, otherwise the rewritten
-        # config no longer describes the key files it names.
-        %i[permissions owner group].each { |name| args[name] = config[name] if config.key?(name) }
-        new_data_key = keystore_class.generate_data_key(**args)
+          keystore:    keystore,
+          cipher_name: cipher_name,
+          key_path:    key_path,
+          regions:     regions
+        )
 
         # Add as second key so that key can be published now and only used in a later deploy.
         if rolling_deploy
@@ -116,6 +124,37 @@ module SymmetricEncryption
       end
       full_config
     end
+
+    # Returns [Hash] the cipher entry for a new key to follow the current one, `config`, written
+    # where the current keys are and set up the way they are, except for what was supplied to
+    # change it.
+    #
+    # Params: as for `.rotate_keys!`, where nil means the same as the current key.
+    def self.next_data_key(config, app_name:, environment:, version:, keystore:, cipher_name:, key_path:, regions:)
+      current_keystore_class = keystore_for(config)
+      keystore_class         = keystore ? constantize_symbol(keystore) : current_keystore_class
+
+      args = {
+        # A cipher entry without a cipher name has always meant aes-256-cbc.
+        cipher_name: cipher_name || config[:cipher_name] || "aes-256-cbc",
+        app_name:    app_name,
+        version:     version,
+        environment: environment
+      }
+      # Where the current keys live, so that the new keys are written alongside them. Read from
+      # the keystore the config describes, which is still the source when migrating to another.
+      args.merge!(current_keystore_class.rotate_args(config))
+      # Supplied values win, since they are how the destination is changed.
+      args[:key_path] = key_path if key_path
+      args[:regions]  = regions if regions && !regions.empty?
+      # Carry over what the current key files are expected to look like, otherwise the rewritten
+      # config no longer describes the key files it names.
+      %i[permissions owner group].each { |name| args[name] = config[name] if config.key?(name) }
+      new_data_key = keystore_class.generate_data_key(**args)
+
+      new_data_key.merge(Config.settings_shared_by_ciphers(config))
+    end
+    private_class_method :next_data_key
 
     # Rotates just the key encrypting keys for the current cipher version.
     # The existing data encryption key is not changed, it is secured using the
@@ -180,20 +219,33 @@ module SymmetricEncryption
       full_config
     end
 
-    # The default development config.
-    def self.dev_config
+    # Returns [Hash] the configuration that every generated configuration file gives development and
+    # test, with the key held in the file itself.
+    #
+    # The key and iv are the same well known, published values in every file, cut to the lengths
+    # `cipher_name` takes, so that a new developer needs no key files to run the application or its
+    # tests, and nobody mistakes them for a secret. They are for the same cipher as the other
+    # environments, so that development and test encrypt the way production does.
+    def self.dev_config(cipher_name:)
+      openssl_cipher = OpenSSL::Cipher.new(cipher_name)
       {
         ciphers:
                  [
                    {
-                     key:         "1234567890ABCDEF",
-                     iv:          "1234567890ABCDEF",
-                     cipher_name: "aes-128-cbc",
+                     key:         dev_secret(openssl_cipher.key_len),
+                     iv:          dev_secret(openssl_cipher.iv_len),
+                     cipher_name: cipher_name,
                      version:     1
                    }
                  ]
       }
     end
+
+    # Returns [String] the well known development value, `length` bytes long.
+    def self.dev_secret(length)
+      ("1234567890ABCDEF" * ((length / 16) + 1)).byteslice(0, length)
+    end
+    private_class_method :dev_secret
 
     # Returns [Key] by recursively navigating the config tree.
     #

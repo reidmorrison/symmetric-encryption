@@ -7,7 +7,9 @@ This project adheres to [Semantic Versioning](http://semver.org/).
 
 ### Breaking changes
 
-- `symmetric-encryption --generate` now writes `aes-256-gcm` instead of `aes-256-cbc`.
+- `symmetric-encryption --generate` now writes `aes-256-gcm` instead of `aes-256-cbc`, and gives
+  development and test the same cipher as the other environments instead of `aes-128-cbc`, so that
+  they encrypt the way production does.
 
   `aes-256-cbc` keeps data secret but cannot tell whether it has been changed: an attacker who can
   write to an encrypted column or file can alter it, and what comes back out is whatever those
@@ -30,6 +32,8 @@ This project adheres to [Semantic Versioning](http://semver.org/).
   `SymmetricEncryption::Key`, which secures the key encrypting keys, now supports authenticated
   ciphers; it previously failed to decrypt anything it had encrypted with one. The AWS KMS keystore
   maps the GCM cipher names to key specs, so `--generate --keystore aws` works with the new default.
+  `Keystore.dev_config`, which builds the development and test entries, now takes the
+  `cipher_name:` they are for.
 
 - Ruby 3.2 is now the minimum supported runtime. Earlier versions are end-of-life and are no
   longer tested.
@@ -199,7 +203,9 @@ This project adheres to [Semantic Versioning](http://semver.org/).
     in the header, exactly as an encrypted string is written. No chunk overhead at all.
   - More than that is written as a chunked stream, costing 16 bytes per chunk, which is 0.02%
     with the default chunk size. Supply `chunk_size` to change it, a power of two from 1 KB to
-    16 MB. The reader takes it from the header.
+    16 MB, or `--chunk-size` on the command line, for the files that `--encrypt` and `--re-encrypt`
+    write. Any other size is refused when the writer is created, before anything is written. The
+    reader takes it from the header.
 
   Reading decrypts a whole chunk and holds it, handing out whatever the caller asks for, so
   `read`, `read(count)`, `gets` and `each_line` are unchanged, and only one chunk is held in
@@ -278,6 +284,11 @@ This project adheres to [Semantic Versioning](http://semver.org/).
   `Writer`, `Header` and `ReEncryptFiles` each carried their own check for the `nil`. Those have
   been removed, since they can no longer be reached. `ReEncryptFiles.new(version:)` raised
   `ArgumentError` for an unknown version and now raises `SymmetricEncryption::CipherError`.
+
+- `ReEncryptFiles#process_directory` no longer raises for a file it cannot re-encrypt. It names
+  the file, goes on to the others, and returns the names of every file it could not re-encrypt. A
+  task that relied on the exception to stop, before removing the old key for example, has to check
+  what it returns. `symmetric-encryption --re-encrypt` does, and exits with an error.
 
 - A configuration file whose ciphers use encodings that cannot read each other is refused when it
   is loaded, rather than failing later with a decryption error that does not explain itself. An
@@ -430,6 +441,19 @@ This project adheres to [Semantic Versioning](http://semver.org/).
 
 ### Fixed
 
+- `SymmetricEncryption.load!` and `SymmetricEncryption::Config` now honor `SYMMETRIC_ENCRYPTION_ENV`
+  outside Rails, as the documentation said they did. Only the Railtie and the command line read it,
+  so a standalone application that set it to choose its keys loaded whichever environment
+  `RACK_ENV` or `RAILS_ENV` named instead, or `development`, which in a generated configuration file
+  holds the published development key. `Config` now decides which file and environment are loaded
+  by default, and the Railtie and the command line ask it. It also no longer fails with a `TypeError`
+  when the rails gem is loaded without a Rails application, as in a Rack application whose bundle
+  includes railties, nor with a `NoMethodError` when another gem, such as rails-html-sanitizer,
+  defines a `Rails` module without the rails gem.
+- The command line now loads the environment the application would, when it runs with
+  `bundle exec` in the application's directory. With the rails gem in the bundle that is
+  `Rails.env`, which reads `RAILS_ENV` before `RACK_ENV`, where the command line read `RACK_ENV`
+  first, so the two could load different keys when both were set.
 - An encrypted `:date`, `:datetime` or `:time` attribute can now be assigned from a `date_select`,
   `datetime_select` or `time_select` form helper. Issue #62: those helpers submit one field per part
   of the date, which Active Record collects into a Hash keyed by parameter position and assigns in
@@ -511,6 +535,20 @@ This project adheres to [Semantic Versioning](http://semver.org/).
 - Re-encrypting a whole file (`--re-encrypt`) only worked for files in the current directory.
   `ReEncryptFiles#re_encrypt_file` prefixed the entire path when building its temporary file
   name, so a nested path raised `Errno::ENOENT`, which aborted the run for the remaining files.
+- `--re-encrypt` took an encrypted file that it could not decrypt, such as one from another
+  environment whose key has the same version number, for a file holding encrypted values, found
+  none in it and moved on without a word. It now treats such a file as one it cannot re-encrypt.
+  Whether a file is encrypted is decided from its header, without decrypting anything.
+- `Reader.header_present?` now reads only the start of the file and decrypts nothing. It raised
+  instead of returning true for an encrypted file whose key is not configured, and it now also
+  answers for a file without a header while the default cipher is an authenticated one, which
+  cannot read such a file.
+- `--re-encrypt` stopped at the first encrypted file it could not re-encrypt, such as one encrypted
+  with a key that is not configured in this environment, and left every file after it as it was.
+  It now names each file it cannot re-encrypt along with the reason, and goes on to the rest. It
+  exits with an error at the end when any file failed, including a file in which re-encrypting the
+  values raised an error, which it used to report and then exit successfully. A value that cannot
+  be decrypted here is still left alone, as before, without failing its file.
 - `Keystore::Memory#write` assigned to a reader-only attribute and raised `NoMethodError`, which
   also broke `Keystore::Memory.generate_data_key`. The configuration it returns also referenced
   an undefined `iv`.
@@ -580,6 +618,16 @@ This project adheres to [Semantic Versioning](http://semver.org/).
 - `--rotate-keys` and `--rotate-kek` now name the environments that were rotated, and say plainly
   when nothing was rotated instead of reporting success. The configuration file is left untouched
   in that case.
+- `--rotate-keys --cipher-name aes-256-gcm` ignored `--cipher-name` and generated another key for
+  the cipher already in use, so the documented way to move an existing application to an
+  authenticated cipher quietly kept it on `aes-256-cbc`. The new key is now generated for the
+  cipher supplied, and for the current key's cipher when none is.
+- Key rotation left a non-default `encoding` off the new key, which then encoded with the default,
+  `base64strict`, and decoded every value the current key had written the wrong way. 5.0 refuses
+  to load a configuration whose ciphers cannot read each other's encoding, so rotating one with
+  `encoding: :base16`, for example, left a file that no longer loaded. The new key keeps the
+  current key's `encoding`. It still always adds a header, as it did before, since the header is
+  what tells its values apart from those an `always_add_header: false` key wrote without one.
 
 ### Fixed: AWS KMS keystore
 

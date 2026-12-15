@@ -7,7 +7,8 @@
 #
 # Example:
 #   re_encrypt = SymmetricEncryption::Utils::ReEncryptFiles.new(version: 4)
-#   re_encrypt.process_directory('../../**/*.yml')
+#   failed     = re_encrypt.process_directory('../../**/*.yml')
+#   raise "Could not re-encrypt: #{failed.join(', ')}" unless failed.empty?
 #
 # Notes:
 # * Only supports the output from encrypting data.
@@ -26,15 +27,24 @@ module SymmetricEncryption
     #   symmetric-encryption --re-encrypt "**/*.yml"
     class ReEncryptFiles
       attr_accessor :cipher, :version
+      attr_reader :chunk_size
 
       # Parameters:
       #   version: [Integer]
       #     Version of the encryption key to use when re-encrypting the value.
       #     Default: Default cipher ( first in the list of configured ciphers )
-      def initialize(version: SymmetricEncryption.cipher.version)
-        @version = version || SymmetricEncryption.cipher.version
+      #
+      #   chunk_size: [Integer]
+      #     The chunk size of each whole file re-encrypted with an authenticated cipher.
+      #     See `SymmetricEncryption::Writer#initialize`.
+      #     Default: the Writer's
+      def initialize(version: SymmetricEncryption.cipher.version, chunk_size: nil)
+        @version    = version || SymmetricEncryption.cipher.version
         # Raises when there is no cipher with this version.
-        @cipher  = SymmetricEncryption.cipher(@version)
+        @cipher     = SymmetricEncryption.cipher(@version)
+        # Checked now rather than by the Writer for each whole file in turn, by which time other
+        # files may already have been rewritten.
+        @chunk_size = chunk_size && Header.verify_chunk_size!(chunk_size)
       end
 
       # Re-encrypt the supplied encrypted value with the new cipher
@@ -91,7 +101,9 @@ module SymmetricEncryption
         # Write the temp file into the same directory as the file being re-encrypted.
         temp_file_name = ::File.join(::File.dirname(file_name), "__re_encrypting_#{::File.basename(file_name)}")
         SymmetricEncryption::Reader.open(file_name) do |source|
-          SymmetricEncryption::Writer.encrypt(source: source, target: temp_file_name, compress: true, version: version)
+          SymmetricEncryption::Writer.encrypt(
+            source: source, target: temp_file_name, compress: true, version: version, **writer_options
+          )
         end
         File.delete(file_name)
         File.rename(temp_file_name, file_name)
@@ -102,33 +114,51 @@ module SymmetricEncryption
 
       # Process a directory of files.
       #
+      # Every file is processed on its own. One that cannot be re-encrypted, such as an encrypted
+      # file that has been damaged, or that was encrypted with a key that is not configured here,
+      # is named along with the reason rather than raised, and the files after it are still
+      # processed.
+      #
+      # Returns [Array<String>] the names of the files that could not be re-encrypted.
+      #
       # Parameters:
       #   path: [String]
       #     Search path to look for files in.
       #     Example: '../../**/*.yml'
       def process_directory(path)
+        failed = []
         Dir[path].each do |file_name|
           next if File.directory?(file_name)
 
-          if (v = encrypted_file_version(file_name))
-            if v == version
-              puts "Skipping already re-encrypted file: #{file_name}"
-            else
-              puts "Re-encrypting entire file: #{file_name}"
-              re_encrypt_file(file_name)
-            end
-          else
-            begin
-              count = re_encrypt_contents(file_name)
-              puts "Re-encrypted #{count} encrypted value(s) in: #{file_name}" if count.positive?
-            rescue StandardError => e
-              puts "Failed re-encrypting the file contents of: #{file_name}. #{e.class.name}: #{e.message}"
-            end
-          end
+          process_file(file_name)
+        rescue StandardError => e
+          failed << file_name
+          puts "Failed re-encrypting: #{file_name}. #{e.class.name}: #{e.message}"
         end
+        failed
       end
 
       private
+
+      # Re-encrypts the whole file when it is an encrypted file, otherwise the encrypted values in it.
+      def process_file(file_name)
+        if (v = encrypted_file_version(file_name))
+          if v == version
+            puts "Skipping already re-encrypted file: #{file_name}"
+          else
+            puts "Re-encrypting entire file: #{file_name}"
+            re_encrypt_file(file_name)
+          end
+        else
+          count = re_encrypt_contents(file_name)
+          puts "Re-encrypted #{count} encrypted value(s) in: #{file_name}" if count.positive?
+        end
+      end
+
+      # Only the chunk size when it was supplied, so that the Writer's own default applies otherwise.
+      def writer_options
+        chunk_size ? {chunk_size: chunk_size} : {}
+      end
 
       def regexp
         @regexp ||= %r{#{SymmetricEncryption.cipher.encoded_magic_header}([A-Za-z0-9+/]+[=\\n]*)}
@@ -136,13 +166,14 @@ module SymmetricEncryption
 
       # Returns [Integer] encrypted file key version.
       # Returns [nil] if the file is not encrypted or does not have a header.
+      #
+      # Lets through any error from reading the start of an encrypted file, such as one encrypted
+      # with a key that is not configured here, rather than taking it for a file that holds
+      # encrypted values.
       def encrypted_file_version(file_name)
-        ::File.open(file_name, "rb") do |file|
-          reader = SymmetricEncryption::Reader.new(file)
-          reader.version if reader.header_present?
-        end
-      rescue OpenSSL::Cipher::CipherError
-        nil
+        return unless SymmetricEncryption::Reader.header_present?(file_name)
+
+        ::File.open(file_name, "rb") { |file| SymmetricEncryption::Reader.new(file).version }
       end
     end
   end

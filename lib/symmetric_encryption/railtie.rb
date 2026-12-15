@@ -39,17 +39,13 @@ module SymmetricEncryption # :nodoc:
       unless ::SymmetricEncryption.cipher?
         parent_method = Module.method_defined?(:module_parent) ? "module_parent" : "parent"
         app_name      = Rails::Application.subclasses.first.send(parent_method).to_s.underscore
-        env_var       = ENV.fetch("SYMMETRIC_ENCRYPTION_CONFIG", nil)
-        config_file   =
-          if env_var
-            Pathname.new(File.expand_path(env_var))
-          else
-            Rails.root.join("config", "symmetric-encryption.yml")
-          end
+        # Config decides which file and environment to load, honoring `SYMMETRIC_ENCRYPTION_CONFIG`
+        # and `SYMMETRIC_ENCRYPTION_ENV`. An application without the file is left unconfigured.
+        config_file   = ::SymmetricEncryption::Config.default_file_name
 
-        if config_file.file?
+        if File.file?(config_file)
           begin
-            ::SymmetricEncryption::Config.load!(file_name: config_file, env: ENV["SYMMETRIC_ENCRYPTION_ENV"] || Rails.env)
+            ::SymmetricEncryption::Config.load!(file_name: config_file)
           rescue ArgumentError => e
             puts "\nSymmetric Encryption not able to read keys."
             puts "#{e.class.name} #{e.message}"

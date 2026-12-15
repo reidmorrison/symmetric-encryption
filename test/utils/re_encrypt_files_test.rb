@@ -40,6 +40,14 @@ module SymmetricEncryption
             assert_equal old_version, SymmetricEncryption::Utils::ReEncryptFiles.new(version: old_version).version
           end
 
+          it "raises when the chunk size cannot be used, before any file is touched" do
+            error = assert_raises(SymmetricEncryption::CipherError) do
+              SymmetricEncryption::Utils::ReEncryptFiles.new(chunk_size: 1000)
+            end
+
+            assert_includes error.message, "Chunk size 1000 is not supported"
+          end
+
           it "raises when the version is unknown" do
             error = assert_raises(SymmetricEncryption::CipherError) do
               SymmetricEncryption::Utils::ReEncryptFiles.new(version: 99)
@@ -183,12 +191,100 @@ module SymmetricEncryption
             assert_includes out, "Skipping already re-encrypted file"
           end
 
+          # A directory can hold a file from another application or environment, encrypted with a
+          # key that is not configured here. Files are processed in name order, so the one that
+          # fails comes first.
+          it "names a file it cannot re-encrypt, leaves it alone, and goes on to the others" do
+            unknown = "#{the_test_path}/a_unknown_key.dat"
+            SymmetricEncryption::Writer.write(unknown, "Hello World", version: old_version)
+            bytes = File.binread(unknown)
+            # The header's version byte, naming a key that is not configured.
+            bytes.setbyte(4, 99)
+            File.binwrite(unknown, bytes)
+            older = "#{the_test_path}/b_older.dat"
+            SymmetricEncryption::Writer.write(older, "Hello World", version: old_version)
+
+            failed = nil
+            out,   = capture_io { failed = re_encrypt.process_directory("#{the_test_path}/*.dat") }
+
+            assert_equal [unknown], failed
+            assert_includes out, "Failed re-encrypting: #{unknown}"
+            assert_equal bytes, File.binread(unknown)
+            assert_equal "Hello World", SymmetricEncryption::Reader.read(older)
+          end
+
+          it "returns no files when it could re-encrypt every one" do
+            File.write("#{the_test_path}/application.yml", "password: #{old_encrypted}\n")
+
+            failed = nil
+            capture_io { failed = re_encrypt.process_directory("#{the_test_path}/*.yml") }
+
+            assert_empty failed
+          end
+
           it "skips directories" do
             FileUtils.makedirs("#{the_test_path}/subdir")
 
             out, = capture_io { re_encrypt.process_directory("#{the_test_path}/*") }
 
             assert_empty out
+          end
+
+          describe "while the current cipher is an authenticated one" do
+            before do
+              @previous_cipher           = SymmetricEncryption.cipher
+              SymmetricEncryption.cipher = gcm_cipher("1234567890ABCDEF" * 2)
+            end
+
+            after do
+              SymmetricEncryption.cipher = @previous_cipher
+            end
+
+            def gcm_cipher(key)
+              SymmetricEncryption::Cipher.new(cipher_name: "aes-256-gcm", key: key, iv: "1234567890AB", version: 10)
+            end
+
+            it "re-encrypts whole files in chunks of the size it was given" do
+              file_name = "#{the_test_path}/encrypted.dat"
+              data      = OpenSSL::Random.random_bytes(5_000)
+              SymmetricEncryption::Writer.write(file_name, data, version: old_version, compress: false)
+              chunked = SymmetricEncryption::Utils::ReEncryptFiles.new(version: nil, chunk_size: 1024)
+
+              capture_io { chunked.process_directory("#{the_test_path}/*.dat") }
+              header = SymmetricEncryption::Header.new
+              header.parse(File.binread(file_name))
+
+              assert_equal 1024, header.chunk_size
+              # Read back through Zlib, which does not return binary strings.
+              assert_equal data, SymmetricEncryption::Reader.read(file_name).b
+            end
+
+            # Which cannot read a file without a header, so it must not be asked to when deciding
+            # whether a file is itself encrypted or holds encrypted values.
+            it "re-encrypts values within files" do
+              File.write("#{the_test_path}/application.yml", "password: #{old_encrypted}\n")
+
+              out, = capture_io { re_encrypt.process_directory("#{the_test_path}/*.yml") }
+
+              assert_includes out, "Re-encrypted 1 encrypted value(s) in"
+              assert_equal "Hello World", SymmetricEncryption.decrypt(File.read("#{the_test_path}/application.yml").split(": ").last.strip)
+            end
+
+            # Such as one from another environment whose key has the same version, rather than
+            # taking it for a file that holds encrypted values and finding none.
+            it "names an encrypted file whose key is not the one configured here" do
+              file_name = "#{the_test_path}/encrypted.dat"
+              SymmetricEncryption::Writer.write(file_name, "Hello World")
+              bytes                      = File.binread(file_name)
+              SymmetricEncryption.cipher = gcm_cipher("ABCDEF1234567890" * 2)
+
+              failed = nil
+              out,   = capture_io { failed = re_encrypt.process_directory("#{the_test_path}/*.dat") }
+
+              assert_equal [file_name], failed
+              assert_includes out, "Failed re-encrypting: #{file_name}"
+              assert_equal bytes, File.binread(file_name)
+            end
           end
         end
       end

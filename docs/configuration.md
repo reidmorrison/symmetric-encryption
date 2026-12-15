@@ -65,15 +65,15 @@ A configuration file has one entry per environment, and each entry lists one or 
 ~~~yaml
 development:
   ciphers:
-  - key: 1234567890ABCDEF
-    iv: 1234567890ABCDEF
-    cipher_name: aes-128-cbc
+  - key: 1234567890ABCDEF1234567890ABCDEF
+    iv: 1234567890AB
+    cipher_name: aes-256-gcm
     version: 1
 test:
   ciphers:
-  - key: 1234567890ABCDEF
-    iv: 1234567890ABCDEF
-    cipher_name: aes-128-cbc
+  - key: 1234567890ABCDEF1234567890ABCDEF
+    iv: 1234567890AB
+    cipher_name: aes-256-gcm
     version: 1
 production:
   ciphers:
@@ -82,7 +82,7 @@ production:
     version: 1
     key_filename: /home/deploy/.symmetric-encryption/my_app_production_v1.encrypted_key
     iv: !binary |-
-      k7jzJiVAWfUTCcJd2QXr8A==
+      k7jzJiVAWfUTCcJd
     key_encrypting_key:
       encrypted_key: !binary |-
         WTfUx7X3WiwJ8zWqC+0wnCzhxngB7/RSrKWhrMFyykQ=
@@ -92,10 +92,11 @@ production:
 
 Three things are worth noticing.
 
-**Development and test hold their key in the file itself.** That key is the same in every generated
-configuration file and is published in this documentation, so it is not a secret. It means a new
+**Development and test hold their key in the file itself.** For a given cipher that key is the same in
+every generated configuration file and is published in this documentation, so it is not a secret. It means a new
 developer needs no key files to run the application or its test suite. Never put private data through
-those environments.
+those environments. It is generated for the same cipher as the other environments, so that development
+and test encrypt the way production does.
 
 **The keystore is a per environment setting.** One configuration file can use a different keystore in
 every environment. There is nothing to merge by hand.
@@ -391,9 +392,9 @@ generated, and is usually how existing keys are carried over when migrating an a
 ~~~yaml
 development:
   ciphers:
-    - key: 1234567890ABCDEF
-      iv: 1234567890ABCDEF
-      cipher_name: aes-128-cbc
+    - key: 1234567890ABCDEF1234567890ABCDEF
+      iv: 1234567890AB
+      cipher_name: aes-256-gcm
       version: 1
 ~~~
 
@@ -408,7 +409,7 @@ decrypt everything encrypted with that key, so use a keystore in production.
 | `aes-128-cbc` | 16 bytes | 16 bytes |
 | `aes-192-cbc` | 24 bytes | 16 bytes |
 | `aes-256-cbc` | 32 bytes | 16 bytes |
-| `aes-256-gcm` | 32 bytes | not used |
+| `aes-256-gcm` | 32 bytes | 12 bytes, not used to encrypt |
 
 A random binary key cannot be written into YAML as an ordinary quoted string. Most of its bytes are
 not printable, and an escape such as `"\xB1"` is read back as the *character* `U+00B1`, which is two

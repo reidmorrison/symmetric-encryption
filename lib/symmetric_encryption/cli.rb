@@ -7,7 +7,7 @@ module SymmetricEncryption
                 :keystore, :re_encrypt, :version, :output_file_name, :compress,
                 :environments, :cipher_name, :rolling_deploy, :rotate_keys, :rotate_kek, :prompt, :show_version,
                 :cleanup_keys, :activate_key, :migrate, :regions, :key_permissions, :key_path_supplied,
-                :force
+                :force, :chunk_size
 
     KEYSTORES = %i[aws heroku environment file gcp].freeze
 
@@ -17,11 +17,10 @@ module SymmetricEncryption
 
     def initialize(argv)
       @version          = current_version
-      @environment      = ENV["SYMMETRIC_ENCRYPTION_ENV"] || ENV["RACK_ENV"] || ENV["RAILS_ENV"] || "development"
-      @config_file_path = File.expand_path(ENV["SYMMETRIC_ENCRYPTION_CONFIG"] || "config/symmetric-encryption.yml")
+      @environment      = Config.default_env
+      @config_file_path = File.expand_path(Config.default_file_name)
       @app_name         = "symmetric-encryption"
       @key_path         = "#{Dir.home}/.symmetric-encryption"
-      @cipher_name      = "aes-256-gcm"
       @rolling_deploy   = false
       @prompt           = false
       @force            = false
@@ -57,7 +56,7 @@ module SymmetricEncryption
         run_migrate
       elsif re_encrypt
         load_config
-        SymmetricEncryption::Utils::ReEncryptFiles.new(version: version).process_directory(re_encrypt)
+        run_re_encrypt
       elsif activate_key
         run_activate_key
       elsif rotate_kek
@@ -116,9 +115,18 @@ module SymmetricEncryption
           @compress = false
         end
 
+        opts.on "--chunk-size BYTES", Integer,
+                "Plain text bytes in each chunk of a file encrypted with an authenticated cipher, such as " \
+                "aes-256-gcm, when encrypting or re-encrypting files. It has to be " \
+                "#{Header.supported_chunk_sizes}. Default: #{Header::DEFAULT_CHUNK_SIZE}" do |bytes|
+          # Refused here, before anything is read or written, whatever the command and the cipher.
+          @chunk_size = Header.verify_chunk_size!(bytes)
+        end
+
         opts.on "-E", "--env ENVIRONMENT",
                 "Environment to use in the config file. " \
-                "Default: SYMMETRIC_ENCRYPTION_ENV || RACK_ENV || RAILS_ENV || 'development'" do |environment|
+                "Default: SYMMETRIC_ENCRYPTION_ENV, otherwise Rails.env when the rails gem is installed, " \
+                "otherwise RACK_ENV || RAILS_ENV || 'development'" do |environment|
           @environment = environment
         end
 
@@ -186,7 +194,7 @@ module SymmetricEncryption
 
         opts.on "-C", "--cipher-name NAME",
                 "Name of the cipher to use when generating a new config file, or when rotating keys. " \
-                "Default: aes-256-gcm" do |name|
+                "Default: aes-256-gcm when generating, and the cipher of the current key when rotating." do |name|
           @cipher_name = name
         end
 
@@ -256,15 +264,26 @@ module SymmetricEncryption
       self.environments ||= %i[development test release production]
       args = {
         app_name:     app_name,
-        environments: environments,
-        cipher_name:  cipher_name
+        environments: environments
       }
+      args[:cipher_name] = cipher_name if cipher_name
       args[:key_path]    = key_path if key_path
       args[:regions]     = regions if regions && !regions.empty?
       args[:permissions] = key_permissions if key_permissions && !key_permissions.empty?
       cfg                = Keystore.generate_data_keys(keystore: keystore, **args)
       Config.write_file(config_file_path, cfg)
       puts "New configuration file created at: #{config_file_path}"
+    end
+
+    # Re-encrypts every file it can, and exits with an error when any of them could not be, so
+    # that a script running it finds out. The files that failed have already been named.
+    def run_re_encrypt
+      re_encrypt_files = SymmetricEncryption::Utils::ReEncryptFiles.new(version: version, chunk_size: chunk_size)
+      failed           = re_encrypt_files.process_directory(re_encrypt)
+      return if failed.empty?
+
+      puts "Could not re-encrypt #{failed.size} file(s), named above."
+      exit(-4)
     end
 
     def run_migrate
@@ -287,6 +306,7 @@ module SymmetricEncryption
         app_name:       app_name,
         rolling_deploy: rolling_deploy,
         keystore:       keystore,
+        cipher_name:    cipher_name,
         key_path:       (key_path if key_path_supplied),
         regions:        regions
       )
@@ -391,12 +411,10 @@ module SymmetricEncryption
     end
 
     def encrypt_file(input_file_name)
-      SymmetricEncryption::Writer.encrypt(
-        source:   input_file_name,
-        target:   output_file_name || $stdout,
-        compress: compress,
-        version:  version
-      )
+      args = {source: input_file_name, target: output_file_name || $stdout, compress: compress, version: version}
+      # Only when supplied, so that the Writer's own default applies otherwise.
+      args[:chunk_size] = chunk_size if chunk_size
+      SymmetricEncryption::Writer.encrypt(**args)
     end
 
     def decrypt_file(input_file_name)

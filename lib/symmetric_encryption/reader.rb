@@ -111,9 +111,13 @@ module SymmetricEncryption
       Reader.open(file_name_or_stream, &:eof?)
     end
 
-    # Returns [true|false] whether the file contains the encryption header
+    # Returns [true|false] whether the file starts with the encryption header.
+    #
+    # Reads only the start of the file and decrypts nothing, so that it answers for any file: one
+    # that is not encrypted while the default cipher is an authenticated one, which cannot read a
+    # stream without a header, and an encrypted one whose key is not configured here.
     def self.header_present?(file_name)
-      ::File.open(file_name, "rb") { |file| new(file).header_present? }
+      ::File.open(file_name, "rb") { |file| Header.present?(file.read(Header::MAGIC_HEADER_SIZE)) }
     end
 
     # After opening a file Returns [true|false] whether the file being

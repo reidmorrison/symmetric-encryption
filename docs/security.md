@@ -230,6 +230,16 @@ SymmetricEncryption::Writer.open("file.enc", chunk_size: 256 * 1024) do |file|
 end
 ~~~
 
+On the command line, `--chunk-size` does the same for the files that `--encrypt` and `--re-encrypt`
+write:
+
+~~~
+symmetric-encryption --encrypt data.csv --output data.csv.enc --chunk-size 262144
+~~~
+
+`--re-encrypt` skips a file that is already encrypted with the key version it would use, so it does
+not change the chunk size of such a file.
+
 The reader takes the chunk size from the header, so a file written with one chunk size is read
 back without being told what it was. Larger chunks cost less per byte and hold more in memory at
 a time; smaller chunks return the first data sooner.

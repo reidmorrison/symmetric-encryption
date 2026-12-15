@@ -27,7 +27,10 @@ result to the environments that need it.
 ## Step 1: Point it at your configuration
 
 The command reads `config/symmetric-encryption.yml` in the current directory, for the environment in
-`SYMMETRIC_ENCRYPTION_ENV`, `RACK_ENV` or `RAILS_ENV`, defaulting to `development`.
+`SYMMETRIC_ENCRYPTION_ENV`, otherwise `Rails.env` when the rails gem is installed, otherwise `RACK_ENV`
+or `RAILS_ENV`, defaulting to `development`. These are the defaults the application itself uses, as
+long as the command runs with `bundle exec` in the application's directory, so that it loads the same
+gems. Otherwise pass `--env`.
 
 Override either per invocation:
 
@@ -110,6 +113,10 @@ Values that cannot be decrypted in the current environment are left alone:
 symmetric-encryption --re-encrypt "**/*.yml"
 ~~~
 
+A file it cannot re-encrypt, such as an encrypted file from another environment whose key is not
+configured here, is named along with the reason, and the rest are still processed.
+The command then exits with an error, so that a script running it finds out.
+
 ## Step 4: Manage keys
 
 See [Key Rotation](key_rotation.html) for when and why to run these.
@@ -138,6 +145,7 @@ script. When stdin is not a terminal it does not prompt at all, but it still nam
 | `-P`, `--prompt` | Prompt for a string to encrypt or decrypt instead of using a file. |
 | `-z`, `--compress` | Compress the output. Default when encrypting files. |
 | `-Z`, `--no-compress` | Do not compress. Default when encrypting strings. |
+| `--chunk-size BYTES` | Plain text bytes in each chunk of a file encrypted with an authenticated cipher, such as `aes-256-gcm`, by `--encrypt` or `--re-encrypt`. A power of two from 1024 to 16777216. Default: 65536. Other ciphers do not chunk, and ignore it. `--re-encrypt` skips a file already encrypted with the key version it would use, so that file keeps its chunk size. See [Choosing the chunk size](security.html#choosing-the-chunk-size). |
 | `-n`, `--new-password [SIZE]` | Generate a random URL-safe base64 password. Default size: 22. |
 | `-r`, `--re-encrypt [PATTERN]` | Re-encrypt matching files. Default: `**/*.{yml,rb}` |
 | `-V`, `--key-version NUMBER` | Cipher version to encrypt or re-encrypt with. Default: the primary cipher. |
@@ -150,7 +158,7 @@ script. When stdin is not a terminal it does not prompt at all, but it still nam
 | `-s`, `--keystore NAME` | `file`, `environment`, `heroku`, `aws` or `gcp`. Default: `file`. |
 | `-a`, `--app-name NAME` | Application name, used in key file and variable names. Default: `symmetric-encryption`. |
 | `-S`, `--environments LIST` | Comma separated. Default: `development,test,release,production`. |
-| `-C`, `--cipher-name NAME` | Default: `aes-256-gcm`. |
+| `-C`, `--cipher-name NAME` | Default: `aes-256-gcm` for `--generate`, and the cipher of the current key for `--rotate-keys`. |
 | `-K`, `--key-path PATH` | Where key files are written. Default: `~/.symmetric-encryption`. |
 | `--key-permissions LIST` | Octal permissions the generated key files may have. Default: `0600,0400`. |
 | `-B`, `--regions LIST` | AWS KMS regions to encrypt the data key with. |

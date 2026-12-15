@@ -8,15 +8,12 @@ module SymmetricEncryption
     #
     #  file_name:
     #    Name of configuration file.
-    #    Default: "#{Rails.root}/config/symmetric-encryption.yml"
-    #    Note:
-    #      The Symmetric Encryption config file name can also be set using the `SYMMETRIC_ENCRYPTION_CONFIG`
-    #      environment variable.
+    #    Default: `.default_file_name`
     #
     #  env:
     #    Which environments config to load. Usually: production, development, etc.
-    #    Non-Rails apps can set env vars: RAILS_ENV, or RACK_ENV
-    #    Default: Rails.env || ENV['RACK_ENV'] || ENV['RAILS_ENV'] || 'development'
+    #    Default: `.default_env`
+    #
     # Returns true rather than the ciphers so that callers cannot accidentally depend on
     # the internal cipher list. Not a predicate despite the boolean return.
     def self.load!(file_name: nil, env: nil) # rubocop:disable Naming/PredicateMethod
@@ -26,6 +23,41 @@ module SymmetricEncryption
       SymmetricEncryption.secondary_ciphers = ciphers
       true
     end
+
+    # Returns [String] the environment to load when none is supplied.
+    #
+    # `SYMMETRIC_ENCRYPTION_ENV` first, so that deployments that share a Rails or Rack environment,
+    # such as several that all run as production, can each load their own keys. Otherwise
+    # `Rails.env` whenever the rails gem is loaded, even without a Rails application, as in v4, so
+    # that an application with the gem in its bundle keeps loading the environment it did. Without
+    # the gem `RACK_ENV`, then `RAILS_ENV`, and `development` when neither is set. Some gems, such
+    # as rails-html-sanitizer, define a `Rails` module of their own, which has no `env`.
+    def self.default_env
+      ENV.fetch("SYMMETRIC_ENCRYPTION_ENV", nil) ||
+        (defined?(Rails) && Rails.respond_to?(:env) ? Rails.env : ENV["RACK_ENV"] || ENV["RAILS_ENV"] || "development")
+    end
+
+    # Returns [String] the configuration file to load when none is supplied.
+    #
+    # `SYMMETRIC_ENCRYPTION_CONFIG` when it is set, otherwise `config/symmetric-encryption.yml` in
+    # the Rails application, or in the current directory outside one.
+    def self.default_file_name
+      if (env_var = ENV.fetch("SYMMETRIC_ENCRYPTION_CONFIG", nil))
+        File.expand_path(env_var)
+      else
+        File.join(rails_application ? Rails.root : ".", "config", "symmetric-encryption.yml")
+      end
+    end
+
+    # Returns [Rails::Application|nil] the Rails application, when there is one.
+    #
+    # Loading the rails gem does not make a Rails application: the command line loads the gem
+    # whenever it can, and outside an application `Rails.root` is nil.
+    def self.rails_application
+      Rails.application if defined?(Rails) && Rails.respond_to?(:application)
+    end
+
+    private_class_method :rails_application
 
     # Reads the entire configuration for all environments from the supplied file name.
     def self.read_file(file_name)
@@ -54,16 +86,10 @@ module SymmetricEncryption
     #
     # See: `.load!` for parameters.
     def initialize(file_name: nil, env: nil)
-      env ||= defined?(Rails) ? Rails.env : ENV["RACK_ENV"] || ENV["RAILS_ENV"] || "development"
+      env ||= self.class.default_env
 
       unless file_name
-        root      = defined?(Rails) ? Rails.root : "."
-        file_name =
-          if (env_var = ENV.fetch("SYMMETRIC_ENCRYPTION_CONFIG", nil))
-            File.expand_path(env_var)
-          else
-            File.join(root, "config", "symmetric-encryption.yml")
-          end
+        file_name = self.class.default_file_name
         raise(ConfigError, "Cannot find config file: #{file_name}") unless File.exist?(file_name)
       end
 
@@ -101,6 +127,16 @@ module SymmetricEncryption
     # The encodings that can be mixed in one configuration file. Both write base64, and both
     # decode with `Base64.decode64`, so either one reads what the other wrote.
     COMPATIBLE_ENCODINGS = %i[base64 base64strict].freeze
+
+    # Returns [Hash] the settings in the supplied cipher entry that another cipher for the same
+    # environment, such as a new key added by key rotation, has to share with it, leaving out
+    # those that were not set so that the defaults still apply.
+    #
+    # Every cipher in an environment has to use an encoding the others can read, as
+    # `#validate_encodings!` checks when the configuration is loaded.
+    def self.settings_shared_by_ciphers(cipher_config)
+      cipher_config.slice(:encoding).compact
+    end
 
     # Raises when the ciphers do not all use an encoding that the others can read.
     #

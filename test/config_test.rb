@@ -20,6 +20,33 @@ module SymmetricEncryption
         FileUtils.rm_rf(the_test_path)
       end
 
+      # Sets environment variables for the duration of the block, a nil value unsetting one, and
+      # puts back what they were afterwards.
+      def with_env(vars)
+        previous = vars.keys.to_h { |name| [name, ENV.fetch(name, nil)] }
+        vars.each { |name, value| value.nil? ? ENV.delete(name) : ENV[name] = value }
+        yield
+      ensure
+        previous&.each { |name, value| value.nil? ? ENV.delete(name) : ENV[name] = value }
+      end
+
+      # Rails is not a dependency of the test suite, so stand in for the parts of it that are read,
+      # with the application nil as it is when the rails gem is loaded without one. Removed again
+      # afterwards, so that the other tests run as they do without Rails.
+      def with_rails(application:, env:, root:)
+        Object.const_set(
+          :Rails,
+          Module.new do
+            define_singleton_method(:application) { application }
+            define_singleton_method(:env) { env }
+            define_singleton_method(:root) { root }
+          end
+        )
+        yield
+      ensure
+        Object.send(:remove_const, :Rails)
+      end
+
       def migrate(config)
         SymmetricEncryption::Config.send(:migrate_old_formats!, config)
       end
@@ -105,7 +132,138 @@ module SymmetricEncryption
         end
       end
 
+      describe ".default_env" do
+        it "is SYMMETRIC_ENCRYPTION_ENV when it is set" do
+          with_env("SYMMETRIC_ENCRYPTION_ENV" => "release", "RACK_ENV" => "production", "RAILS_ENV" => "production") do
+            assert_equal "release", SymmetricEncryption::Config.default_env
+          end
+        end
+
+        it "is RACK_ENV, then RAILS_ENV, outside Rails" do
+          skip("Rails is loaded, so Rails.env decides") if defined?(Rails)
+
+          with_env("SYMMETRIC_ENCRYPTION_ENV" => nil, "RACK_ENV" => "staging", "RAILS_ENV" => "production") do
+            assert_equal "staging", SymmetricEncryption::Config.default_env
+          end
+          with_env("SYMMETRIC_ENCRYPTION_ENV" => nil, "RACK_ENV" => nil, "RAILS_ENV" => "production") do
+            assert_equal "production", SymmetricEncryption::Config.default_env
+          end
+        end
+
+        it "is development when nothing says otherwise" do
+          skip("Rails is loaded, so Rails.env decides") if defined?(Rails)
+
+          with_env("SYMMETRIC_ENCRYPTION_ENV" => nil, "RACK_ENV" => nil, "RAILS_ENV" => nil) do
+            assert_equal "development", SymmetricEncryption::Config.default_env
+          end
+        end
+
+        describe "with the rails gem loaded" do
+          before do
+            skip("Rails is loaded, so it cannot be stood in for") if defined?(Rails)
+          end
+
+          it "is the Rails environment in a Rails application" do
+            with_env("SYMMETRIC_ENCRYPTION_ENV" => nil, "RACK_ENV" => "production", "RAILS_ENV" => "production") do
+              with_rails(application: Object.new, env: "staging", root: Pathname.new("/app")) do
+                assert_equal "staging", SymmetricEncryption::Config.default_env
+              end
+            end
+          end
+
+          it "is SYMMETRIC_ENCRYPTION_ENV in a Rails application too" do
+            with_env("SYMMETRIC_ENCRYPTION_ENV" => "release") do
+              with_rails(application: Object.new, env: "production", root: Pathname.new("/app")) do
+                assert_equal "release", SymmetricEncryption::Config.default_env
+              end
+            end
+          end
+
+          # As in v4, so that an application with the gem in its bundle keeps loading the environment
+          # it did. Rails.env reads RAILS_ENV before RACK_ENV, so the stand-in returns the former.
+          it "is the Rails environment whenever the gem is loaded, even without a Rails application" do
+            with_env("SYMMETRIC_ENCRYPTION_ENV" => nil, "RACK_ENV" => "staging", "RAILS_ENV" => "production") do
+              with_rails(application: nil, env: "production", root: nil) do
+                assert_equal "production", SymmetricEncryption::Config.default_env
+              end
+            end
+          end
+
+          it "is RACK_ENV, then RAILS_ENV, when Rails is only a namespace another gem defined" do
+            with_env("SYMMETRIC_ENCRYPTION_ENV" => nil, "RACK_ENV" => "staging", "RAILS_ENV" => "production") do
+              Object.const_set(:Rails, Module.new)
+
+              assert_equal "staging", SymmetricEncryption::Config.default_env
+            ensure
+              Object.send(:remove_const, :Rails)
+            end
+          end
+        end
+      end
+
+      describe ".default_file_name" do
+        it "is SYMMETRIC_ENCRYPTION_CONFIG when it is set" do
+          with_env("SYMMETRIC_ENCRYPTION_CONFIG" => the_config_file_name) do
+            assert_equal File.expand_path(the_config_file_name), SymmetricEncryption::Config.default_file_name
+          end
+        end
+
+        it "is config/symmetric-encryption.yml otherwise" do
+          skip("Rails is loaded, so the file is in Rails.root") if defined?(Rails)
+
+          with_env("SYMMETRIC_ENCRYPTION_CONFIG" => nil) do
+            assert_equal File.join(".", "config", "symmetric-encryption.yml"), SymmetricEncryption::Config.default_file_name
+          end
+        end
+
+        describe "with the rails gem loaded" do
+          before do
+            skip("Rails is loaded, so it cannot be stood in for") if defined?(Rails)
+          end
+
+          it "is in the root of the Rails application" do
+            with_env("SYMMETRIC_ENCRYPTION_CONFIG" => nil) do
+              with_rails(application: Object.new, env: "production", root: Pathname.new("/app")) do
+                assert_equal "/app/config/symmetric-encryption.yml", SymmetricEncryption::Config.default_file_name
+              end
+            end
+          end
+
+          it "is in the current directory when Rails is only a namespace another gem defined" do
+            with_env("SYMMETRIC_ENCRYPTION_CONFIG" => nil) do
+              Object.const_set(:Rails, Module.new)
+
+              assert_equal File.join(".", "config", "symmetric-encryption.yml"), SymmetricEncryption::Config.default_file_name
+            ensure
+              Object.send(:remove_const, :Rails)
+            end
+          end
+
+          it "is in the current directory when there is no Rails application" do
+            with_env("SYMMETRIC_ENCRYPTION_CONFIG" => nil) do
+              with_rails(application: nil, env: "production", root: nil) do
+                assert_equal File.join(".", "config", "symmetric-encryption.yml"), SymmetricEncryption::Config.default_file_name
+              end
+            end
+          end
+        end
+      end
+
       describe "#initialize" do
+        # Outside Rails it used to be ignored, so a standalone application that relied on it
+        # loaded whichever environment RACK_ENV or RAILS_ENV named, or development.
+        it "uses the SYMMETRIC_ENCRYPTION_ENV environment variable" do
+          with_env("SYMMETRIC_ENCRYPTION_ENV" => "test", "RACK_ENV" => "production") do
+            assert_equal "test", SymmetricEncryption::Config.new(file_name: the_config_file_name).env
+          end
+        end
+
+        it "prefers the environment it is given to SYMMETRIC_ENCRYPTION_ENV" do
+          with_env("SYMMETRIC_ENCRYPTION_ENV" => "release") do
+            assert_equal "test", SymmetricEncryption::Config.new(file_name: the_config_file_name, env: "test").env
+          end
+        end
+
         it "raises when the config file cannot be found" do
           assert_raises(SymmetricEncryption::ConfigError) do
             SymmetricEncryption::Config.new(file_name: "#{the_test_path}/missing.yml", env: "test").config
@@ -126,6 +284,20 @@ module SymmetricEncryption
           assert_equal "test", config.env
         ensure
           previous ? ENV["SYMMETRIC_ENCRYPTION_CONFIG"] = previous : ENV.delete("SYMMETRIC_ENCRYPTION_CONFIG")
+        end
+      end
+
+      describe ".settings_shared_by_ciphers" do
+        it "is the encoding, since every cipher has to read the others' values" do
+          shared = SymmetricEncryption::Config.settings_shared_by_ciphers(
+            {cipher_name: "aes-256-cbc", encoding: :base16, always_add_header: false, version: 3}
+          )
+
+          assert_equal({encoding: :base16}, shared)
+        end
+
+        it "leaves out settings that were not set, so that the defaults still apply" do
+          assert_empty SymmetricEncryption::Config.settings_shared_by_ciphers({cipher_name: "aes-256-cbc", encoding: nil})
         end
       end
 

@@ -32,7 +32,7 @@ module SymmetricEncryption
       end
 
       # Generates a new config file with keys for the supplied environments.
-      def generate_config(*environments, key_permissions: nil)
+      def generate_config(*environments, key_permissions: nil, cipher_name: nil)
         environments = %i[test preprod production] if environments.empty?
         args         =
           %W[--generate
@@ -41,7 +41,16 @@ module SymmetricEncryption
              --app-name tester
              --environments #{environments.join(',')}]
         args += ["--key-permissions", key_permissions] if key_permissions
+        args += ["--cipher-name", cipher_name] if cipher_name
         capture_io { CLI.new(args).run! }
+      end
+
+      def rotate_keys(*args)
+        capture_io { CLI.new(%W[--rotate-keys --config #{config_file_name} --app-name tester] + args).run! }
+      end
+
+      def ciphers_for(environment)
+        Config.read_file(config_file_name)[environment][:ciphers]
       end
 
       def versions_for(environment)
@@ -61,12 +70,27 @@ module SymmetricEncryption
           cli = CLI.new(%w[--generate])
 
           assert_equal "symmetric-encryption", cli.app_name
-          assert_equal "aes-256-gcm", cli.cipher_name
+          # Each command has its own default, see "--generate" and "--rotate-keys" below.
+          assert_nil cli.cipher_name
+          # The Writer's own default applies.
+          assert_nil cli.chunk_size
           assert_equal :file, cli.keystore
           assert_equal "#{Dir.home}/.symmetric-encryption", cli.key_path
           refute cli.rolling_deploy
           refute cli.prompt
           refute cli.show_version
+        end
+
+        # The same environment and file as everything else loads, which Config decides.
+        it "defaults the environment and config file to Config's" do
+          previous                        = ENV.fetch("SYMMETRIC_ENCRYPTION_ENV", nil)
+          ENV["SYMMETRIC_ENCRYPTION_ENV"] = "release"
+          cli                             = CLI.new(%w[--generate])
+
+          assert_equal "release", cli.environment
+          assert_equal File.expand_path(Config.default_file_name), cli.config_file_path
+        ensure
+          previous ? ENV["SYMMETRIC_ENCRYPTION_ENV"] = previous : ENV.delete("SYMMETRIC_ENCRYPTION_ENV")
         end
 
         it "parses the file and path options" do
@@ -150,8 +174,8 @@ module SymmetricEncryption
 
           assert_equal %i[test preprod production], config.keys
 
-          # development and test share the well known development keys.
-          assert_equal Keystore.dev_config, config[:test]
+          # development and test share the well known development keys, for the same cipher.
+          assert_equal Keystore.dev_config(cipher_name: "aes-256-gcm"), config[:test]
 
           %i[preprod production].each do |env|
             cipher = config[env][:ciphers].first
@@ -159,6 +183,12 @@ module SymmetricEncryption
             assert_equal 1, cipher[:version]
             assert_path_exists cipher[:key_filename], "Missing key file for #{env}"
           end
+        end
+
+        it "generates aes-256-gcm keys unless another cipher is supplied" do
+          generate_config(:production)
+
+          assert_equal "aes-256-gcm", ciphers_for(:production).first[:cipher_name]
         end
 
         it "creates the key files with the supplied permissions" do
@@ -220,6 +250,42 @@ module SymmetricEncryption
           assert_equal 2, cipher[:version]
           assert_equal "0644", cipher[:permissions]
           assert_equal "100644", File.stat(cipher[:key_filename]).mode.to_s(8)
+          assert Config.load!(file_name: config_file_name, env: "production")
+        end
+
+        # The documented way to move an existing application to an authenticated cipher.
+        it "moves to the supplied cipher, keeping the current key to read what it encrypted" do
+          generate_config(:production, cipher_name: "aes-256-cbc")
+          Config.load!(file_name: config_file_name, env: "production")
+          encrypted = SymmetricEncryption.encrypt("Hello World")
+
+          rotate_keys("--cipher-name", "aes-256-gcm")
+
+          assert_equal([["aes-256-gcm", 2], ["aes-256-cbc", 1]], ciphers_for(:production).map { |c| [c[:cipher_name], c[:version]] })
+
+          Config.load!(file_name: config_file_name, env: "production")
+
+          assert_equal "Hello World", SymmetricEncryption.decrypt(encrypted)
+          assert_equal "aes-256-gcm", SymmetricEncryption.cipher.cipher_name
+        end
+
+        it "keeps the cipher of the current key unless another is supplied" do
+          generate_config(:production, cipher_name: "aes-256-cbc")
+          rotate_keys
+
+          assert_equal(%w[aes-256-cbc aes-256-cbc], ciphers_for(:production).map { |c| c[:cipher_name] })
+        end
+
+        # Every cipher has to share an encoding, which the configuration is checked for when it loads.
+        it "keeps the encoding of the current key, so that the rotated file still loads" do
+          generate_config(:production)
+          config                                         = Config.read_file(config_file_name)
+          config[:production][:ciphers].first[:encoding] = :base16
+          Config.write_file(config_file_name, config)
+
+          rotate_keys
+
+          assert_equal(%i[base16 base16], ciphers_for(:production).map { |c| c[:encoding] })
           assert Config.load!(file_name: config_file_name, env: "production")
         end
 
@@ -393,6 +459,26 @@ module SymmetricEncryption
         end
       end
 
+      describe "--re-encrypt" do
+        # So that a script running it finds out, after every other file has been re-encrypted.
+        it "exits with an error after naming a file it could not re-encrypt" do
+          file_name = "#{the_test_path}/unknown_key.dat"
+          # The header of an encrypted file, naming a key version that is not configured.
+          File.binwrite(file_name, "@EnC#{[99, 0].pack('CC')}junk")
+
+          error = nil
+          out,  = capture_io do
+            error = assert_raises(SystemExit) do
+              CLI.new(%W[--re-encrypt #{the_test_path}/*.dat --config #{the_config_file_name} --env test]).run!
+            end
+          end
+
+          refute_predicate error, :success?
+          assert_includes out, "Failed re-encrypting: #{file_name}"
+          assert_includes out, "Could not re-encrypt 1 file(s)"
+        end
+      end
+
       describe "--new-password" do
         it "generates and encrypts a new password" do
           out, = capture_io do
@@ -445,6 +531,72 @@ module SymmetricEncryption
           end
 
           assert_equal "Hello World\nSecond Line\n", File.read(decrypted_file_name)
+        end
+      end
+
+      describe "--chunk-size" do
+        let :source_file_name do
+          "#{the_test_path}/source.dat"
+        end
+
+        let :encrypted_file_name do
+          "#{the_test_path}/encrypted.dat"
+        end
+
+        # More than one chunk of the size supplied, so that the file is chunked.
+        let :the_data do
+          OpenSSL::Random.random_bytes(5_000)
+        end
+
+        # Two authenticated ciphers, so that a file encrypted with the older one is re-encrypted
+        # whole. Each command names the version, since the CLI defaults it to the cipher that was
+        # loaded before it read this file.
+        before do
+          ciphers = {2 => "A", 1 => "B"}.map do |version, letter|
+            {key: letter * 32, iv: "1234567890AB", cipher_name: "aes-256-gcm", version: version}
+          end
+          Config.write_file(config_file_name, test: {ciphers: ciphers})
+          SymmetricEncryption.load!(config_file_name, "test")
+        end
+
+        def chunk_size_of(file_name)
+          header = Header.new
+          header.parse(File.binread(file_name))
+          header.chunk_size
+        end
+
+        it "encrypts a file in chunks of the size supplied" do
+          File.binwrite(source_file_name, the_data)
+
+          capture_io do
+            CLI.new(
+              %W[--encrypt #{source_file_name} --output #{encrypted_file_name} --no-compress --chunk-size 1024
+                 --key-version 2 --config #{config_file_name} --env test]
+            ).run!
+          end
+
+          assert_equal 1024, chunk_size_of(encrypted_file_name)
+          assert_equal the_data, Reader.read(encrypted_file_name)
+        end
+
+        it "re-encrypts whole files in chunks of the size supplied" do
+          Writer.write(encrypted_file_name, the_data, version: 1, compress: false)
+
+          capture_io do
+            CLI.new(
+              %W[--re-encrypt #{the_test_path}/*.dat --chunk-size 1024 --key-version 2
+                 --config #{config_file_name} --env test]
+            ).run!
+          end
+
+          assert_equal 1024, chunk_size_of(encrypted_file_name)
+          assert_equal the_data, Reader.read(encrypted_file_name).b
+        end
+
+        it "refuses a size that cannot be used, before doing anything" do
+          error = assert_raises(CipherError) { CLI.new(%w[--encrypt --chunk-size 1000]) }
+
+          assert_includes error.message, "Chunk size 1000 is not supported"
         end
       end
 

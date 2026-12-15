@@ -339,6 +339,56 @@ class ReaderTest < Minitest::Test
       end
     end
 
+    # Decided from the start of the file alone, so that the answer does not depend on which
+    # ciphers are configured here.
+    describe ".header_present?" do
+      before do
+        @file_name       = "tmp/reader_header_present_test"
+        @previous_cipher = SymmetricEncryption.cipher
+        FileUtils.makedirs("tmp")
+      end
+
+      after do
+        SymmetricEncryption.cipher = @previous_cipher
+        FileUtils.rm_f(@file_name)
+      end
+
+      def gcm_cipher(key)
+        SymmetricEncryption::Cipher.new(cipher_name: "aes-256-gcm", key: key, iv: "1234567890AB", version: 10)
+      end
+
+      # Which cannot read a stream without a header, so asking it to would raise.
+      it "is false for a file that is not encrypted while the default cipher is an authenticated one" do
+        File.write(@file_name, @data_str)
+        SymmetricEncryption.cipher = gcm_cipher("1234567890ABCDEF" * 2)
+
+        refute SymmetricEncryption::Reader.header_present?(@file_name)
+      end
+
+      it "is false for an empty file" do
+        File.write(@file_name, "")
+
+        refute SymmetricEncryption::Reader.header_present?(@file_name)
+      end
+
+      it "is true for an encrypted file whose key version is not configured here" do
+        SymmetricEncryption::Writer.write(@file_name, @data_str)
+        bytes = File.binread(@file_name)
+        bytes.setbyte(4, 99)
+        File.binwrite(@file_name, bytes)
+
+        assert SymmetricEncryption::Reader.header_present?(@file_name)
+      end
+
+      it "is true for an encrypted file whose key is not the one configured here" do
+        SymmetricEncryption.cipher = gcm_cipher("1234567890ABCDEF" * 2)
+        SymmetricEncryption::Writer.write(@file_name, @data_str)
+        SymmetricEncryption.cipher = gcm_cipher("ABCDEF1234567890" * 2)
+
+        assert SymmetricEncryption::Reader.header_present?(@file_name)
+      end
+    end
+
     describe "stream methods" do
       before do
         @file_name = "tmp/reader_stream_test"

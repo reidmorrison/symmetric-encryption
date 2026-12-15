@@ -620,15 +620,15 @@ A configuration file has one entry per environment, and each entry lists one or 
 ~~~yaml
 development:
   ciphers:
-  - key: 1234567890ABCDEF
-    iv: 1234567890ABCDEF
-    cipher_name: aes-128-cbc
+  - key: 1234567890ABCDEF1234567890ABCDEF
+    iv: 1234567890AB
+    cipher_name: aes-256-gcm
     version: 1
 test:
   ciphers:
-  - key: 1234567890ABCDEF
-    iv: 1234567890ABCDEF
-    cipher_name: aes-128-cbc
+  - key: 1234567890ABCDEF1234567890ABCDEF
+    iv: 1234567890AB
+    cipher_name: aes-256-gcm
     version: 1
 production:
   ciphers:
@@ -637,7 +637,7 @@ production:
     version: 1
     key_filename: /home/deploy/.symmetric-encryption/my_app_production_v1.encrypted_key
     iv: !binary |-
-      k7jzJiVAWfUTCcJd2QXr8A==
+      k7jzJiVAWfUTCcJd
     key_encrypting_key:
       encrypted_key: !binary |-
         WTfUx7X3WiwJ8zWqC+0wnCzhxngB7/RSrKWhrMFyykQ=
@@ -647,10 +647,11 @@ production:
 
 Three things are worth noticing.
 
-**Development and test hold their key in the file itself.** That key is the same in every generated
-configuration file and is published in this documentation, so it is not a secret. It means a new
+**Development and test hold their key in the file itself.** For a given cipher that key is the same in
+every generated configuration file and is published in this documentation, so it is not a secret. It means a new
 developer needs no key files to run the application or its test suite. Never put private data through
-those environments.
+those environments. It is generated for the same cipher as the other environments, so that development
+and test encrypt the way production does.
 
 **The keystore is a per environment setting.** One configuration file can use a different keystore in
 every environment. There is nothing to merge by hand.
@@ -946,9 +947,9 @@ generated, and is usually how existing keys are carried over when migrating an a
 ~~~yaml
 development:
   ciphers:
-    - key: 1234567890ABCDEF
-      iv: 1234567890ABCDEF
-      cipher_name: aes-128-cbc
+    - key: 1234567890ABCDEF1234567890ABCDEF
+      iv: 1234567890AB
+      cipher_name: aes-256-gcm
       version: 1
 ~~~
 
@@ -963,7 +964,7 @@ decrypt everything encrypted with that key, so use a keystore in production.
 | `aes-128-cbc` | 16 bytes | 16 bytes |
 | `aes-192-cbc` | 24 bytes | 16 bytes |
 | `aes-256-cbc` | 32 bytes | 16 bytes |
-| `aes-256-gcm` | 32 bytes | not used |
+| `aes-256-gcm` | 32 bytes | 12 bytes, not used to encrypt |
 
 A random binary key cannot be written into YAML as an ordinary quoted string. Most of its bytes are
 not printable, and an escape such as `"\xB1"` is read back as the *character* `U+00B1`, which is two
@@ -1968,7 +1969,10 @@ result to the environments that need it.
 ## Step 1: Point it at your configuration
 
 The command reads `config/symmetric-encryption.yml` in the current directory, for the environment in
-`SYMMETRIC_ENCRYPTION_ENV`, `RACK_ENV` or `RAILS_ENV`, defaulting to `development`.
+`SYMMETRIC_ENCRYPTION_ENV`, otherwise `Rails.env` when the rails gem is installed, otherwise `RACK_ENV`
+or `RAILS_ENV`, defaulting to `development`. These are the defaults the application itself uses, as
+long as the command runs with `bundle exec` in the application's directory, so that it loads the same
+gems. Otherwise pass `--env`.
 
 Override either per invocation:
 
@@ -2051,6 +2055,10 @@ Values that cannot be decrypted in the current environment are left alone:
 symmetric-encryption --re-encrypt "**/*.yml"
 ~~~
 
+A file it cannot re-encrypt, such as an encrypted file from another environment whose key is not
+configured here, is named along with the reason, and the rest are still processed.
+The command then exits with an error, so that a script running it finds out.
+
 ## Step 4: Manage keys
 
 See [Key Rotation](key_rotation.html) for when and why to run these.
@@ -2079,6 +2087,7 @@ script. When stdin is not a terminal it does not prompt at all, but it still nam
 | `-P`, `--prompt` | Prompt for a string to encrypt or decrypt instead of using a file. |
 | `-z`, `--compress` | Compress the output. Default when encrypting files. |
 | `-Z`, `--no-compress` | Do not compress. Default when encrypting strings. |
+| `--chunk-size BYTES` | Plain text bytes in each chunk of a file encrypted with an authenticated cipher, such as `aes-256-gcm`, by `--encrypt` or `--re-encrypt`. A power of two from 1024 to 16777216. Default: 65536. Other ciphers do not chunk, and ignore it. `--re-encrypt` skips a file already encrypted with the key version it would use, so that file keeps its chunk size. See [Choosing the chunk size](security.html#choosing-the-chunk-size). |
 | `-n`, `--new-password [SIZE]` | Generate a random URL-safe base64 password. Default size: 22. |
 | `-r`, `--re-encrypt [PATTERN]` | Re-encrypt matching files. Default: `**/*.{yml,rb}` |
 | `-V`, `--key-version NUMBER` | Cipher version to encrypt or re-encrypt with. Default: the primary cipher. |
@@ -2091,7 +2100,7 @@ script. When stdin is not a terminal it does not prompt at all, but it still nam
 | `-s`, `--keystore NAME` | `file`, `environment`, `heroku`, `aws` or `gcp`. Default: `file`. |
 | `-a`, `--app-name NAME` | Application name, used in key file and variable names. Default: `symmetric-encryption`. |
 | `-S`, `--environments LIST` | Comma separated. Default: `development,test,release,production`. |
-| `-C`, `--cipher-name NAME` | Default: `aes-256-gcm`. |
+| `-C`, `--cipher-name NAME` | Default: `aes-256-gcm` for `--generate`, and the cipher of the current key for `--rotate-keys`. |
 | `-K`, `--key-path PATH` | Where key files are written. Default: `~/.symmetric-encryption`. |
 | `--key-permissions LIST` | Octal permissions the generated key files may have. Default: `0600,0400`. |
 | `-B`, `--regions LIST` | AWS KMS regions to encrypt the data key with. |
@@ -2179,6 +2188,24 @@ By default a new key is generated for every environment, to limit it to just pro
     
 The command names the environments it rotated. Development and test hold their key in the configuration file
 itself, so there is no keystore to generate a new key from and they are left unchanged.
+
+The new key uses the same cipher and `encoding` as the current one. Supply `--cipher-name` to move to another
+cipher, such as from `aes-256-cbc` to `aes-256-gcm`:
+
+    symmetric-encryption --rotate-keys --rolling-deploy --cipher-name aes-256-gcm --app-name my_app
+
+The current key stays in the file either way, so every value it encrypted with a header is still readable, since
+the header names the key that encrypted it. The new key always adds a header, even when the current one was set
+not to with `always_add_header: false`. A value written without a header is decrypted with the first key in the
+file, so once the new key is first, reading those values needs a
+[`select_cipher`](api.html#settings) block that chooses the old key for them, or
+re-encrypting them with the new key before it is activated. `--rolling-deploy` leaves the current key first until
+`--activate-key`, so in the meantime each such value can be read as before and re-encrypted with the new key's
+version, which gives it a header:
+
+    SymmetricEncryption.encrypt(SymmetricEncryption.decrypt(value), version: 2) # The new key's version
+
+`--re-encrypt`, in Step 2, finds only values that already have a header, so it does not cover these.
 
 Copy the key file to every server in that particular environment that runs the application or uses Symmetric Encryption.
 
@@ -2675,6 +2702,16 @@ SymmetricEncryption::Writer.open("file.enc", chunk_size: 256 * 1024) do |file|
 end
 ~~~
 
+On the command line, `--chunk-size` does the same for the files that `--encrypt` and `--re-encrypt`
+write:
+
+~~~
+symmetric-encryption --encrypt data.csv --output data.csv.enc --chunk-size 262144
+~~~
+
+`--re-encrypt` skips a file that is already encrypted with the key version it would use, so it does
+not change the chunk size of such a file.
+
 The reader takes the chunk size from the header, so a file written with one chunk size is read
 back without being told what it was. Larger chunks cost less per byte and hold more in memory at
 a time; smaller chunks return the first data sooner.
@@ -3002,7 +3039,8 @@ Ruby 3.2 and Rails 7.2. Earlier versions are end-of-life and are no longer teste
 `symmetric-encryption --generate` now writes `aes-256-gcm` instead of `aes-256-cbc`. `aes-256-cbc`
 keeps data secret but cannot tell whether it has been changed; `aes-256-gcm` is authenticated, so
 decryption fails rather than returning whatever the altered bytes decrypt to. See
-[Security](security.html).
+[Security](security.html). Development and test are generated with the same cipher instead of
+`aes-128-cbc`, using the same well known key cut to the length the cipher takes.
 
 **Existing configuration files are unaffected.** They name their own `cipher_name`, and a cipher
 entry that omits it still defaults to `aes-256-cbc`, so data already encrypted stays readable.
@@ -3012,11 +3050,22 @@ To move an existing application over, add a new key with the new cipher and keep
 secondary, which is ordinary [key rotation](key_rotation.html):
 
 ~~~
-symmetric-encryption --rotate-keys --cipher-name aes-256-gcm --environments production
+symmetric-encryption --rotate-keys --rolling-deploy --cipher-name aes-256-gcm --environments production
 ~~~
 
+`--rolling-deploy` adds the new key after the current one, so that every server can read it before
+any server writes with it. Make it the active key with `--activate-key` once it is everywhere.
+
 Values encrypted with the old key keep being read, because the cipher version travels in each
-value's header. Three things to know before switching:
+value's header. Values written without one, under `always_add_header: false`, need the extra step
+described in [Key Rotation](key_rotation.html), taken before the new key is activated.
+
+`--rotate-keys` leaves development and test alone, since they hold their key in the configuration
+file itself. So that they encrypt the way production does, add the entry shown in
+[Supplying the key in the configuration file](configuration.html#supplying-the-key-in-the-configuration-file)
+in front of the current one by hand, with a higher `version`.
+
+Three things to know before switching:
 
 * Encrypted values grow by roughly 30 bytes, since an authenticated value always carries a header
   and a 16 byte auth tag. Check any column whose length is tight.
@@ -3353,8 +3402,11 @@ Loads the configuration. Not needed in Rails, where the railtie does it during b
 SymmetricEncryption.load!("config/symmetric-encryption.yml", "production")
 ~~~
 
-Defaults to `Rails.root/config/symmetric-encryption.yml` and `Rails.env`, honouring
-`SYMMETRIC_ENCRYPTION_CONFIG` and `SYMMETRIC_ENCRYPTION_ENV`.
+The file defaults to `SYMMETRIC_ENCRYPTION_CONFIG`, otherwise `config/symmetric-encryption.yml`, in
+`Rails.root` in a Rails application and in the current directory outside one. The environment defaults
+to `SYMMETRIC_ENCRYPTION_ENV`, otherwise `Rails.env` when the rails gem is loaded, even outside a Rails
+application, otherwise `RACK_ENV` or `RAILS_ENV`, and `development` when none of them is set. The railtie and the `symmetric-encryption` command use the same
+defaults.
 
 ## SymmetricEncryption.random_password
 
