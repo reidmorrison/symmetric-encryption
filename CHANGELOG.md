@@ -486,9 +486,9 @@ This project adheres to [Semantic Versioning](http://semver.org/).
 - The [Security Guide](https://encryption.reidmorrison.com/security.html#post-quantum-security)
   now says where Symmetric Encryption stands against quantum computers. AES with a 256 bit key
   needs no replacement: what is at risk is the public key cryptography that carries keys to the
-  servers. It recommends a 256 bit cipher, retiring a `private_rsa_key` from before v4, and a
-  post-quantum key exchange wherever keys cross a network, and says how to check that the AWS
-  and Google Cloud keystores get one.
+  servers. It recommends a 256 bit cipher, retiring a `private_rsa_key` from before v4, a
+  post-quantum key exchange wherever keys cross a network, and rotating a key that has already
+  crossed one without it. It says how to check that the AWS and Google Cloud keystores get one.
 
 ### Fixed
 
