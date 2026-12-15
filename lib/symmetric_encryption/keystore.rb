@@ -26,7 +26,7 @@ module SymmetricEncryption
         environment          = environment.to_sym
         configs[environment] =
           if %i[development test].include?(environment)
-            dev_config
+            dev_config(cipher_name: cipher_name)
           else
             cfg = keystore_class.generate_data_key(environment: environment, cipher_name: cipher_name, **args)
             {
@@ -219,20 +219,33 @@ module SymmetricEncryption
       full_config
     end
 
-    # The default development config.
-    def self.dev_config
+    # Returns [Hash] the configuration that every generated configuration file gives development and
+    # test, with the key held in the file itself.
+    #
+    # The key and iv are the same well known, published values in every file, cut to the lengths
+    # `cipher_name` takes, so that a new developer needs no key files to run the application or its
+    # tests, and nobody mistakes them for a secret. They are for the same cipher as the other
+    # environments, so that development and test encrypt the way production does.
+    def self.dev_config(cipher_name:)
+      openssl_cipher = OpenSSL::Cipher.new(cipher_name)
       {
         ciphers:
                  [
                    {
-                     key:         "1234567890ABCDEF",
-                     iv:          "1234567890ABCDEF",
-                     cipher_name: "aes-128-cbc",
+                     key:         dev_secret(openssl_cipher.key_len),
+                     iv:          dev_secret(openssl_cipher.iv_len),
+                     cipher_name: cipher_name,
                      version:     1
                    }
                  ]
       }
     end
+
+    # Returns [String] the well known development value, `length` bytes long.
+    def self.dev_secret(length)
+      ("1234567890ABCDEF" * ((length / 16) + 1)).byteslice(0, length)
+    end
+    private_class_method :dev_secret
 
     # Returns [Key] by recursively navigating the config tree.
     #

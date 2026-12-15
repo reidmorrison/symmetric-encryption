@@ -7,7 +7,9 @@ This project adheres to [Semantic Versioning](http://semver.org/).
 
 ### Breaking changes
 
-- `symmetric-encryption --generate` now writes `aes-256-gcm` instead of `aes-256-cbc`.
+- `symmetric-encryption --generate` now writes `aes-256-gcm` instead of `aes-256-cbc`, and gives
+  development and test the same cipher as the other environments instead of `aes-128-cbc`, so that
+  they encrypt the way production does.
 
   `aes-256-cbc` keeps data secret but cannot tell whether it has been changed: an attacker who can
   write to an encrypted column or file can alter it, and what comes back out is whatever those

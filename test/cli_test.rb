@@ -160,8 +160,8 @@ module SymmetricEncryption
 
           assert_equal %i[test preprod production], config.keys
 
-          # development and test share the well known development keys.
-          assert_equal Keystore.dev_config, config[:test]
+          # development and test share the well known development keys, for the same cipher.
+          assert_equal Keystore.dev_config(cipher_name: "aes-256-gcm"), config[:test]
 
           %i[preprod production].each do |env|
             cipher = config[env][:ciphers].first

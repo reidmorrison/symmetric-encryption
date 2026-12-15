@@ -78,8 +78,44 @@ module SymmetricEncryption
         end
 
         it "use test config for development and test" do
-          assert_equal SymmetricEncryption::Keystore.dev_config, config[:test]
-          assert_equal SymmetricEncryption::Keystore.dev_config, config[:development]
+          assert_equal SymmetricEncryption::Keystore.dev_config(cipher_name: "aes-128-cbc"), config[:test]
+          assert_equal SymmetricEncryption::Keystore.dev_config(cipher_name: "aes-128-cbc"), config[:development]
+        end
+
+        # So that development and test encrypt the way the other environments do.
+        it "gives development and test the cipher of the other environments" do
+          assert_equal(%w[aes-128-cbc aes-128-cbc aes-128-cbc], config.values_at(:development, :test, :production).map { |env| env[:ciphers].first[:cipher_name] })
+        end
+
+        it "generates aes-256-gcm keys unless another cipher is supplied" do
+          config = SymmetricEncryption::Keystore.generate_data_keys(
+            keystore:     :file,
+            key_path:     the_test_path,
+            app_name:     "tester",
+            environments: %i[development production]
+          )
+
+          assert_equal(%w[aes-256-gcm aes-256-gcm], config.values.map { |env| env[:ciphers].first[:cipher_name] })
+        end
+      end
+
+      describe ".dev_config" do
+        # The well known key, cut to the length each cipher takes.
+        %w[aes-128-cbc aes-256-cbc aes-128-gcm aes-256-gcm].each do |cipher_name|
+          it "encrypts and decrypts with #{cipher_name}" do
+            cipher = SymmetricEncryption::Cipher.from_config(**SymmetricEncryption::Keystore.dev_config(cipher_name: cipher_name)[:ciphers].first)
+
+            assert_equal cipher_name, cipher.cipher_name
+            assert_equal "Hello World", cipher.binary_decrypt(cipher.binary_encrypt("Hello World", header: true))
+          end
+        end
+
+        # Configuration files generated before 5.0 hold this key for development and test.
+        it "is the key that earlier versions generated for aes-128-cbc" do
+          cipher = SymmetricEncryption::Keystore.dev_config(cipher_name: "aes-128-cbc")[:ciphers].first
+
+          assert_equal "1234567890ABCDEF", cipher[:key]
+          assert_equal "1234567890ABCDEF", cipher[:iv]
         end
       end
 
@@ -127,8 +163,8 @@ module SymmetricEncryption
         end
 
         it "leaves development and test alone, since they hold their key in the config file" do
-          assert_equal SymmetricEncryption::Keystore.dev_config, key_rotation[:development]
-          assert_equal SymmetricEncryption::Keystore.dev_config, key_rotation[:test]
+          assert_equal SymmetricEncryption::Keystore.dev_config(cipher_name: "aes-128-cbc"), key_rotation[:development]
+          assert_equal SymmetricEncryption::Keystore.dev_config(cipher_name: "aes-128-cbc"), key_rotation[:test]
         end
 
         it "generates the new keys for the cipher of the current ones" do
@@ -281,7 +317,7 @@ module SymmetricEncryption
         it "skips environments without a key encrypting key" do
           SymmetricEncryption::Keystore.rotate_key_encrypting_keys!(config, app_name: "tester", environments: environments)
 
-          assert_equal SymmetricEncryption::Keystore.dev_config, config[:test]
+          assert_equal SymmetricEncryption::Keystore.dev_config(cipher_name: "aes-128-cbc"), config[:test]
         end
       end
 
