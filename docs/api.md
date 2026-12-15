@@ -242,7 +242,9 @@ cipher refuses a size that cannot be used. See [Choosing the chunk size](securit
 
 `Writer#abandon` closes the underlying stream without finishing the encrypted one, for use in place
 of `close` after a failure part way through, which is what `Writer.open` does when its block
-raises. See [Who closes what](files.html#who-closes-what).
+raises, or its thread is killed. `abandon(close_stream: false)` leaves the underlying stream open,
+as `Writer.open(stream, close_stream: false)` does with a block. See
+[Who closes what](files.html#who-closes-what).
 
 ## Cipher
 

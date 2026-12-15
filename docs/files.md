@@ -141,12 +141,18 @@ SymmetricEncryption::Reader.read(StringIO.new(encrypted))
   failure part way through must not leave a file that reads as complete.
 * `close(false)` closes only the encryption layer and leaves the underlying stream open. `Writer`
   must be closed before the stream beneath it, since closing is what writes the final block.
-* **When the block raises**, `Writer.open` closes the file or stream without finishing the
-  encrypted stream, so that what was written before the exception cannot be read back as if it
-  were all of it. With an authenticated cipher, such as `aes-256-gcm`, a file that outgrew one
-  chunk then fails to read as truncated, and a smaller one is left empty. A `break` or `return` out
-  of the block finishes the stream as usual. To do the same with a writer from `Writer.new`, call
-  `abandon` on it instead of `close`.
+* **When the block raises, or its thread is killed**, `Writer.open` closes the file or stream
+  without finishing the encrypted stream, so that what was written before then cannot be read
+  back as if it were all of it. With an authenticated cipher, such as `aes-256-gcm`, a file that
+  outgrew one chunk then fails to read as truncated, and a smaller one is left empty. A `break` or
+  `return` out of the block finishes the stream as usual, and so does a block that only started
+  once its thread was being killed, from an `ensure` for example. To do the same with a writer from
+  `Writer.new`, call `abandon` on it instead of `close`.
+* **To keep a stream that you passed in open**, pass `close_stream: false` to `Writer.open` with a
+  block. The encrypted stream is still finished, or abandoned, as above, and the stream is left
+  for you to close. It raises `ArgumentError` for a file name, since `.open` always closes a file
+  it opened, and without a block. `abandon(close_stream: false)` does the same for a writer from
+  `Writer.new`.
 * **When `.open` fails before the block runs**, for example because the file was encrypted with a
   key that is not configured, it closes a file it opened from a file name, and leaves a stream that
   was passed in open, since that stream is still yours. `Writer.open` has emptied the file by then,

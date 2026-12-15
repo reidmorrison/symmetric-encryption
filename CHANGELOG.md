@@ -526,6 +526,13 @@ This project adheres to [Semantic Versioning](http://semver.org/).
   `Writer.open` an already open stream rather than a file name, so the compression default it
   reaches is unaffected, and its own streams were already being closed by the layer above.
 
+- `Writer.open(stream, close_stream: false)` leaves a stream that was passed in open once the block
+  is done with it, while still finishing the encrypted stream, or abandoning it when the block
+  raises. The only way to keep the stream open was `Writer.new` and `close(false)`, which gives up
+  the abandoning, so code that hands Symmetric Encryption a stream that it does not own, as
+  IOStreams does, had to do that itself. `Writer#abandon(close_stream: false)` does the same for a
+  writer created with `new`.
+
 - The [Security Guide](https://encryption.reidmorrison.com/security.html#post-quantum-security)
   now says where Symmetric Encryption stands against quantum computers. AES with a 256 bit key
   needs no replacement: what is at risk is the public key cryptography that carries keys to the
@@ -602,9 +609,12 @@ This project adheres to [Semantic Versioning](http://semver.org/).
   place of the first.
 
   An exception from the block now abandons the stream instead: nothing more is written, and the
-  file or stream is closed. A chunked stream then fails to read as truncated, data that fitted in
-  one chunk is not written at all, and under `aes-256-cbc` the stream is left without its final
-  block. A `break` or `return` out of the block still finishes the stream. The new
+  file or stream is closed. So does killing the thread while the block runs, which raises nothing
+  in it, and used to finish the stream in the same way. A chunked stream then fails to read as
+  truncated, data that fitted in one chunk is not written at all, and under `aes-256-cbc` the
+  stream is left without its final block. A `break` or `return` out of the block still finishes
+  the stream, as does a block that only started once its thread was being killed, from an `ensure`
+  for example, since the kill does not cut that block short. The new
   `Writer#abandon` does the same for a writer created with `new`. `Writer#write` now raises
   `IOError` once the writer is closed, as `IO#write` does. It used to accept the data, and under
   `aes-256-cbc` appended it after the end of the stream, which left the stream unreadable.
