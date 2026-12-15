@@ -86,7 +86,8 @@ version. Under an authenticated cipher that includes a value whose auth tag does
 whose header disagrees with the cipher about authentication, such as a value with no header or no
 auth tag under `aes-256-gcm`, or one with an auth tag under `aes-256-cbc`. Raises
 `SymmetricEncryption::UnknownVersionError` when its header names a version that no configured
-cipher has, which is a problem with the configuration rather than with the value. See
+cipher has, which is a problem with the configuration rather than with the value. Raises
+`SymmetricEncryption::CoercionError` when the decrypted value cannot be converted to `type`. See
 [Exceptions](#exceptions).
 
 **Decryption never falls back to another cipher when one fails.** Decrypting with the wrong key can
@@ -291,6 +292,7 @@ Every exception that Symmetric Encryption raises itself is a `SymmetricEncryptio
 | `SymmetricEncryption::UnknownVersionError`, a `ConfigError` | No configured cipher has the version that a value or file names in its header, or that was asked for with `version:`. | Whoever runs the application: put the key for that version back as a secondary cipher. |
 | `SymmetricEncryption::KeystoreError`, a `ConfigError` | A keystore cannot supply the key for a cipher: its key file is missing or does not have the permissions or owner it should, its environment variable is not set, the cloud KMS refused or could not be reached, or its key encrypting key cannot decrypt it. | Whoever runs the application: put the key, its file or the access to the KMS right, and start it again. |
 | `SymmetricEncryption::DecryptionError` | The data cannot be decrypted with the cipher that its version selects. It is not encrypted, it has been damaged, cut short or changed, or it was encrypted with another key under the same version. | Whoever owns the data, since no configuration reads it. |
+| `SymmetricEncryption::CoercionError` | The value was decrypted, but cannot be converted to the `type:` that `decrypt` was asked for: it was stored as another type. | Whoever wrote the code that reads the value, or stored it. |
 
 `DecryptionError` is deliberately a single class. Which of those it is cannot be told apart
 reliably: an authenticated cipher reports a changed value and a value encrypted with another key the
@@ -317,9 +319,14 @@ rescue SymmetricEncryption::DecryptionError, SymmetricEncryption::UnknownVersion
 end
 ~~~
 
+`CoercionError` names the class of the error that the conversion raised, but does not quote the
+value, and does not keep that error as its `cause`, since its message quotes the value, which was
+decrypted.
+
 A mistake in the arguments a method is called with raises `ArgumentError`, such as a `chunk_size`
-that a header cannot record, or a `cipher_name` that data under the version may not be encrypted
-with. `Reader` and `Writer` raise `IOError` and `EOFError` where Ruby's own IO does.
+that a header cannot record, a `cipher_name` that data under the version may not be encrypted
+with, or a `cipher_name` that OpenSSL does not support, given to `Cipher.new` or `Key.new`.
+`Reader` and `Writer` raise `IOError` and `EOFError` where Ruby's own IO does.
 
 `SymmetricEncryption::CipherError` is the deprecated name of `SymmetricEncryption::Error`, kept so
 that code written for v4 still rescues everything it did. It will be removed in v6.

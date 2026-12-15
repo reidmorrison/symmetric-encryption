@@ -20,6 +20,12 @@ class ExceptionTest < Minitest::Test
         assert_operator SymmetricEncryption::ConfigError, :<, SymmetricEncryption::Error
       end
 
+      it "keeps a decrypted value of the wrong type apart from data that cannot be decrypted" do
+        assert_operator SymmetricEncryption::CoercionError, :<, SymmetricEncryption::Error
+        refute_operator SymmetricEncryption::CoercionError, :<, SymmetricEncryption::DecryptionError
+        refute_operator SymmetricEncryption::CoercionError, :<, SymmetricEncryption::ConfigError
+      end
+
       it "keeps data that cannot be decrypted apart from a key that is missing" do
         assert_operator SymmetricEncryption::DecryptionError, :<, SymmetricEncryption::Error
         refute_operator SymmetricEncryption::DecryptionError, :<, SymmetricEncryption::ConfigError
@@ -251,6 +257,20 @@ class ExceptionTest < Minitest::Test
         end
         assert_kind_of Zlib::Error, error.cause
         assert_predicate stream, :closed?
+      end
+    end
+
+    describe "a cipher name that OpenSSL does not support" do
+      it "raises ArgumentError from Cipher.new, not OpenSSL's error" do
+        error = assert_raises(ArgumentError) do
+          SymmetricEncryption::Cipher.new(cipher_name: "aes-256-nope", key: "A" * 32, iv: "B" * 16)
+        end
+        assert error.message.start_with?("Unsupported cipher \"aes-256-nope\": ")
+      end
+
+      it "raises ArgumentError from Key.new, not OpenSSL's error" do
+        error = assert_raises(ArgumentError) { SymmetricEncryption::Key.new(cipher_name: "aes-256-nope") }
+        assert error.message.start_with?("Unsupported cipher \"aes-256-nope\": ")
       end
     end
 

@@ -318,22 +318,44 @@ class SymmetricEncryptionTest < Minitest::Test
     describe "a decrypted value that cannot be converted" do
       it "leaves the value out of a coercion error" do
         encrypted = SymmetricEncryption.encrypt("ssn 123-45-6789")
-        error     = assert_raises(Coercible::UnsupportedCoercion) do
+        error     = assert_raises(SymmetricEncryption::CoercionError) do
           SymmetricEncryption.decrypt(encrypted, type: :integer)
         end
 
         refute_includes error.message, "123-45-6789"
+        assert_includes error.message, "converted to :integer (Coercible::UnsupportedCoercion)"
         assert_nil error.cause
       end
 
       it "leaves the value out of a json error" do
         encrypted = SymmetricEncryption.encrypt("{ssn 123-45-6789")
-        error     = assert_raises(JSON::ParserError) do
+        error     = assert_raises(SymmetricEncryption::CoercionError) do
           SymmetricEncryption.decrypt(encrypted, type: :json)
         end
 
         refute_includes error.message, "ssn"
+        assert_includes error.message, "converted to :json (JSON::ParserError)"
         assert_nil error.cause
+      end
+
+      it "leaves the value out of a yaml error" do
+        encrypted = SymmetricEncryption.encrypt("ssn: 123-45-6789\n\tbad: [")
+        error     = assert_raises(SymmetricEncryption::CoercionError) do
+          SymmetricEncryption.decrypt(encrypted, type: :yaml)
+        end
+
+        refute_includes error.message, "ssn"
+        assert_includes error.message, "converted to :yaml (Psych::SyntaxError)"
+        assert_nil error.cause
+      end
+
+      it "raises CoercionError for yaml naming a class that may not be loaded" do
+        encrypted = SymmetricEncryption.encrypt("--- !ruby/object:OpenStruct\nssn: 123-45-6789\n")
+        error     = assert_raises(SymmetricEncryption::CoercionError) do
+          SymmetricEncryption.decrypt(encrypted, type: :yaml)
+        end
+
+        assert_includes error.message, "(Psych::DisallowedClass)"
       end
     end
 

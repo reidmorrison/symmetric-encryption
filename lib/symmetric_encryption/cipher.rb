@@ -76,13 +76,16 @@ module SymmetricEncryption
     #     Increases the length of the encrypted data by a few bytes, but makes
     #     migration to a new key trivial
     #     Default: true
+    #
+    # Raises ArgumentError when OpenSSL does not support `cipher_name`, the key or iv is not the
+    # length it requires, or the version is out of range.
     def initialize(key:,
                    iv: nil,
                    cipher_name: "aes-256-cbc",
                    version: 0,
                    always_add_header: true,
                    encoding: :base64strict)
-      openssl_cipher     = ::OpenSSL::Cipher.new(cipher_name)
+      openssl_cipher     = Key.openssl_cipher(cipher_name)
       @key               = Key.binary!(key, length: openssl_cipher.key_len, cipher_name: cipher_name, name: "key")
       @iv                = iv && Key.binary!(iv, length: openssl_cipher.iv_len, cipher_name: cipher_name, name: "iv")
       @cipher_name       = cipher_name
@@ -421,7 +424,7 @@ module SymmetricEncryption
         )
       end
 
-      verify_supported_cipher_name!(name)
+      Key.openssl_cipher(name)
       name
     end
 
@@ -471,15 +474,6 @@ module SymmetricEncryption
     private
 
     attr_reader :key
-
-    # Raises ArgumentError when OpenSSL does not support a cipher of this name.
-    # Version 3 of the openssl gem raises a RuntimeError for an unknown name, and version 4 an
-    # OpenSSL::Cipher::CipherError.
-    def verify_supported_cipher_name!(name)
-      ::OpenSSL::Cipher.new(name)
-    rescue RuntimeError, ArgumentError, ::OpenSSL::OpenSSLError => e
-      raise(ArgumentError, "Unsupported cipher #{name.inspect}: #{e.message}")
-    end
 
     # Encrypt with an authenticated cipher, such as `aes-256-gcm`.
     #

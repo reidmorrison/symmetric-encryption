@@ -212,6 +212,8 @@ its class says what went wrong, rather than which library noticed it. See
 | `ArgumentError`, for a cipher that does not say where its key is, names a `keystore:` that does not exist, or leaves out a setting that its keystore needs | `SymmetricEncryption::ConfigError` |
 | `Psych::SyntaxError`, or whatever the ERB raised, for a configuration file that cannot be read | `SymmetricEncryption::ConfigError` naming the file, with the original as its `cause` |
 | `NoMethodError`, for a configuration file that is empty | `SymmetricEncryption::ConfigError` naming the file |
+| `Coercible::UnsupportedCoercion`, `JSON::ParserError` or a `Psych::Exception`, for a decrypted value that cannot be converted to the `type:` asked for | `SymmetricEncryption::CoercionError`, naming the original's class but not keeping it, since its message quotes the value |
+| `OpenSSL::Cipher::CipherError` or `RuntimeError`, for a `cipher_name` that OpenSSL does not support, given to `Cipher.new` or `Key.new` | `ArgumentError` |
 
 **A `rescue OpenSSL::Cipher::CipherError` no longer rescues data that cannot be decrypted.** The error
 propagates instead. Rescue `SymmetricEncryption::DecryptionError` in its place, along with
@@ -235,7 +237,8 @@ will be removed in v6.
 
 A mistake in the arguments a method is called with raises `ArgumentError`, where some raised
 `SymmetricEncryption::CipherError`: a `chunk_size` that a header cannot record, given to `Writer`,
-`ReEncryptFiles` or `--chunk-size`.
+`ReEncryptFiles` or `--chunk-size`. So does a `cipher_name` that OpenSSL does not support, given
+to `Cipher.new` or `Key.new`, which raised OpenSSL's own error.
 
 IOStreams 3.0 tells why it could not read a `.enc` file by rescuing
 `SymmetricEncryption::CipherError` first, which it reports as `IOStreams::Errors::MissingKey`. Under

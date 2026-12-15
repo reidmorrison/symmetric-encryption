@@ -29,8 +29,21 @@ module SymmetricEncryption
       )
     end
 
+    # Returns [OpenSSL::Cipher] a new OpenSSL cipher of the supplied name.
+    #
+    # Raises ArgumentError when OpenSSL does not support a cipher of that name. Version 3 of the
+    # openssl gem raises a RuntimeError for an unknown name, and version 4 an
+    # OpenSSL::Cipher::CipherError.
+    def self.openssl_cipher(cipher_name)
+      ::OpenSSL::Cipher.new(cipher_name)
+    rescue RuntimeError, ArgumentError, ::OpenSSL::OpenSSLError => e
+      raise(ArgumentError, "Unsupported cipher #{cipher_name.inspect}: #{e.message}")
+    end
+
+    # Raises ArgumentError when OpenSSL does not support `cipher_name`, or the key or iv is not the
+    # length it requires.
     def initialize(key: :random, iv: :random, cipher_name: "aes-256-cbc")
-      openssl_cipher = ::OpenSSL::Cipher.new(cipher_name)
+      openssl_cipher = self.class.openssl_cipher(cipher_name)
       key            = openssl_cipher.random_key if key == :random
       iv             = openssl_cipher.random_iv if iv == :random
 

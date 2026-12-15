@@ -11,6 +11,8 @@ module SymmetricEncryption
   #   environment, and starting it again.
   # * DecryptionError: whoever owns the data, since this data cannot be decrypted however the
   #   application is configured.
+  # * CoercionError: whoever wrote the code that decrypts the value, or stored it, since it was
+  #   decrypted but is not of the type it is read as.
   class Error < StandardError
   end
 
@@ -61,6 +63,14 @@ module SymmetricEncryption
       raise(self, "The data could not be decrypted (#{reason}). It is not encrypted, it has been damaged or " \
                   "changed, or it was encrypted with another key under the same version.")
     end
+  end
+
+  # The value was decrypted, but cannot be converted to the `type:` it was asked for as. It was
+  # stored as another type, or was not written by `encrypt` with that `type:`.
+  #
+  # The error that the conversion raised is not kept as the cause, since its message quotes the
+  # value, which was decrypted. Its class is named in the message instead.
+  class CoercionError < Error
   end
 
   # DEPRECATED: Use SymmetricEncryption::Error, or the subclass for the failure to be handled.

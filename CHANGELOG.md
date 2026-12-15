@@ -214,8 +214,14 @@ This project adheres to [Semantic Versioning](http://semver.org/).
     which raised `Psych::SyntaxError` or whatever the ERB raised, for one that is empty, which raised
     `NoMethodError`, and for a cipher that does not say where its key is, names a keystore that does
     not exist, or leaves out a setting that its keystore needs, which raised `ArgumentError`.
+  - `SymmetricEncryption::CoercionError` for a decrypted value that cannot be converted to the
+    `type:` asked for, which raised `Coercible::UnsupportedCoercion`, `JSON::ParserError` or a
+    `Psych::Exception`. It names the original's class, but does not keep it as its `cause`, since
+    the original's message quotes the decrypted value.
   - `ArgumentError` for a mistake in the arguments a method is called with, such as a `chunk_size`
-    that a header cannot record, which raised `SymmetricEncryption::CipherError`.
+    that a header cannot record, which raised `SymmetricEncryption::CipherError`, or a
+    `cipher_name` that OpenSSL does not support, given to `Cipher.new` or `Key.new`, which raised
+    OpenSSL's own error.
 
   **A `rescue OpenSSL::Cipher::CipherError` no longer rescues data that cannot be decrypted.** Rescue
   `SymmetricEncryption::DecryptionError` in its place. `SymmetricEncryption::CipherError`, which
@@ -718,10 +724,10 @@ This project adheres to [Semantic Versioning](http://semver.org/).
   what it may show, the way `SymmetricEncryption::Cipher` always has: `Key` and `Header` show
   `[FILTERED]` in place of the key, and `Reader` and `Config` leave out what they read. So does
   `SymmetricEncryption::Writer`, which holds the data and the key of an authenticated stream.
-- A decrypted value that cannot be converted to the `type:` asked for, such as `:integer` or
-  `:json`, raises the same `Coercible::UnsupportedCoercion` or `JSON::ParserError` as before, but
-  its message no longer quotes the decrypted value, and the original error, which did, is no longer
-  attached as its cause. Error trackers report both.
+- The error raised for a decrypted value that cannot be converted to the `type:` asked for, such
+  as `:integer` or `:json`, quoted the decrypted value in its message, and so did the original
+  error attached as its cause. Error trackers report both. It is now a
+  `SymmetricEncryption::CoercionError` that quotes neither, and has no cause.
 
 ### Fixed: key rotation
 
