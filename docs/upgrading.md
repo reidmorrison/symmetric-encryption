@@ -63,8 +63,10 @@ Three things to know before switching:
   12 byte initialization vector and a 16 byte auth tag, and its data is not padded. Compared with an
   `aes-256-cbc` value that has a random initialization vector, which is what an encrypted Active
   Record attribute writes by default, it is between 2 bytes smaller and 13 bytes larger, up to 20
-  more base64 characters. Compared with an `aes-256-cbc` value that has no header at all, it is 22
-  to 37 bytes larger, 28 to 52 more base64 characters. Check any column whose length is tight.
+  more base64 characters. Compared with one written with `random_iv: false`, which carries a 6 byte
+  header, it is 16 to 31 bytes larger, 20 to 44 more base64 characters. Compared with one that has
+  no header at all, written under `always_add_header: false`, it is 22 to 37 bytes larger, 28 to
+  52 more base64 characters. Check any column whose length is tight.
 * A value encrypted with `random_iv: false`, so that it can be queried, derives its initialization
   vector from the bytes being encrypted rather than using the configured one. The same input still
   encrypts to the same output, so lookups keep working.
@@ -96,7 +98,8 @@ Data encrypted by `attr_encrypted` is still readable, the encrypted value format
 
 **Keep `random_iv: false` on every attribute that is queried.** An `attr_encrypted` declaration
 that left `random_iv:` out printed a warning and encrypted *without* a random initialization
-vector, whereas the `:encrypted` type uses one unless told otherwise. A value encrypted with a
+vector, unless `SymmetricEncryption.randomize_iv` had been turned on, whereas the `:encrypted` type
+uses one unless told otherwise. A value encrypted with a
 random initialization vector is different every time, so after the conversion `where(name: ...)`
 finds nothing. Add `random_iv: false` to the `attribute` declaration of any such attribute that is
 used in a query.
@@ -212,18 +215,19 @@ The error raised for a key file with the wrong permissions reports the mode alon
 of `100644`. A key file with the wrong owner or group is reported in two separate messages, each
 naming what it found and what it expected. Update anything that matches on the old messages.
 
-### `Writer.open` leaves `.zip`, `.gz` and `.xlsx` files uncompressed
+### `Writer.open` leaves already compressed files uncompressed
 
-Compression has been documented since v4.1 to default to off for those extensions, whose contents
-are compressed already, but a bug compressed them anyway. They are now left uncompressed. Files
+Compression has been documented since v4.1 to default to off for file names ending in `.zip`,
+`.gz`, `.gzip` or an Excel extension such as `.xlsx`, whose contents are compressed already, but a
+bug compressed them anyway. They are now left uncompressed. Files
 written before are unaffected and read back as before. Pass `compress: true` to keep compressing
 them.
 
 ### Command line changes
 
 * `--cleanup-keys` names the key versions it is about to remove and asks before removing them,
-  when it is run at a terminal. Supply `--force` to skip the question. Scripts, which have no
-  terminal, are not asked.
+  unless standard input is not a terminal, as under cron or CI. A script started from a terminal is
+  asked too, so supply `--force` in scripts.
 * `--re-encrypt` no longer stops at the first file it cannot re-encrypt. It names each one with
   the reason, goes on to the rest, and exits with an error at the end if any failed.
 * `--rotate-keys` now rotates environments whose key is held in AWS KMS or Google Cloud KMS. It
@@ -231,10 +235,10 @@ them.
   earlier rotation of such an environment really happened.
 * `--rotate-keys` and `--rotate-kek` name the environments they rotated, and say so when there was
   nothing to rotate instead of reporting success.
-* When the rails gem is loaded, as it is under `bundle exec` in a Rails application's directory,
-  the command takes the environment from `Rails.env`, as the application does, so `RAILS_ENV` now
-  wins over `RACK_ENV` when both are set. Supply `--env`, or set `SYMMETRIC_ENCRYPTION_ENV`, to name
-  it explicitly.
+* Whenever the rails gem is installed where the command can load it, the command takes the
+  environment from `Rails.env`, as a Rails application does, so `RAILS_ENV` now wins over
+  `RACK_ENV` when both are set. Supply `--env`, or set `SYMMETRIC_ENCRYPTION_ENV`, to name it
+  explicitly.
 
 ## Upgrading to v4
 

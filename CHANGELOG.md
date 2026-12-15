@@ -26,8 +26,9 @@ This project adheres to [Semantic Versioning](http://semver.org/).
   - Encrypted values can grow, since an authenticated value always carries a 38 byte header holding
     its initialization vector and auth tag. Compared with an `aes-256-cbc` value that has a random
     initialization vector, the default for an encrypted Active Record attribute, it is between 2
-    bytes smaller and 13 bytes larger. Compared with one that has no header, it is 22 to 37 bytes
-    larger.
+    bytes smaller and 13 bytes larger. Compared with one written with `random_iv: false`, which
+    has a 6 byte header, it is 16 to 31 bytes larger, and compared with one that has no header,
+    written under `always_add_header: false`, 22 to 37 bytes larger.
   - A value encrypted with `random_iv: false`, so that it can be queried, derives its initialization
     vector from the value itself rather than using the configured one. The same input still encrypts
     to the same output, so lookups keep working.
@@ -63,8 +64,9 @@ This project adheres to [Semantic Versioning](http://semver.org/).
   Note that `attr_encrypted` required the database column to be named `encrypted_name`, whereas
   the attribute type uses a column with the same name as the attribute. Also note that an
   `attr_encrypted` declaration that left out `random_iv:` encrypted without a random initialization
-  vector, whereas the `:encrypted` type uses one by default, so add `random_iv: false` to any such
-  attribute that is queried, or `where` stops finding its values. See
+  vector, unless `SymmetricEncryption.randomize_iv` had been turned on, whereas the `:encrypted`
+  type uses one by default, so add `random_iv: false` to any such attribute that is queried, or
+  `where` stops finding its values. See
   [Upgrading](https://encryption.reidmorrison.com/upgrading.html#attr_encrypted-has-been-removed)
   for migration details.
 
@@ -160,7 +162,8 @@ This project adheres to [Semantic Versioning](http://semver.org/).
 - The AWS KMS and Google Cloud KMS keystores now check the encrypted data encryption key file they
   read, so a key file that loaded under 4.6 can stop the application at boot. It has to be `0600`
   or `0400` and owned by the user running the application, as the file keystore's key file always
-  has, unless the configuration says otherwise, see below. Both keystores hold that key in a local
+  has, unless the configuration says otherwise, see
+  [Key file permissions and ownership](https://encryption.reidmorrison.com/configuration.html#key-file-permissions-and-ownership). Both keystores hold that key in a local
   file, exactly as the file keystore does, but their shared read path carried a
   `TODO: Validate that file is not globally readable.` and performed no check at all, so a world
   readable or world writable key file was accepted without complaint. The file keystore was
