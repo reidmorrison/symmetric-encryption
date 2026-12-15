@@ -87,6 +87,22 @@ module SymmetricEncryption
 
           assert_equal "A" * 32, config[:production][:ciphers].first[:key]
         end
+
+        it "raises a ConfigError naming the file when its YAML is not valid" do
+          file_name = "#{the_test_path}/invalid.yml"
+          File.write(file_name, "test:\n  ciphers: [\n")
+          error = assert_raises(SymmetricEncryption::ConfigError) { SymmetricEncryption::Config.read_file(file_name) }
+
+          assert error.message.start_with?("The configuration file #{file_name} could not be read: Psych::SyntaxError: ")
+          assert_kind_of Psych::SyntaxError, error.cause
+        end
+
+        it "raises a ConfigError naming the file when it cannot be found" do
+          file_name = "#{the_test_path}/missing.yml"
+          error     = assert_raises(SymmetricEncryption::ConfigError) { SymmetricEncryption::Config.read_file(file_name) }
+
+          assert_kind_of Errno::ENOENT, error.cause
+        end
       end
 
       describe ".write_file" do
@@ -287,6 +303,26 @@ module SymmetricEncryption
         it "raises when the environment is not in the config file" do
           config = SymmetricEncryption::Config.new(file_name: the_config_file_name, env: "no_such_env")
           assert_raises(SymmetricEncryption::ConfigError) { config.config }
+        end
+
+        it "raises a ConfigError naming the file when its YAML is not valid" do
+          file_name = "#{the_test_path}/invalid.yml"
+          File.write(file_name, "test:\n  ciphers: [\n")
+          config    = SymmetricEncryption::Config.new(file_name: file_name, env: "test")
+          error     = assert_raises(SymmetricEncryption::ConfigError) { config.config }
+
+          assert error.message.start_with?("The configuration file #{config.file_name} could not be read: Psych::SyntaxError: ")
+          assert_kind_of Psych::SyntaxError, error.cause
+        end
+
+        it "raises a ConfigError naming the file when its ERB raises" do
+          file_name = "#{the_test_path}/erb_error.yml"
+          File.write(file_name, "test:\n  key: <%= ENV.fetch('SYMMETRIC_ENCRYPTION_NO_SUCH_VARIABLE') %>\n")
+          config    = SymmetricEncryption::Config.new(file_name: file_name, env: "test")
+          error     = assert_raises(SymmetricEncryption::ConfigError) { config.config }
+
+          assert error.message.start_with?("The configuration file #{config.file_name} could not be read: KeyError: ")
+          assert_kind_of KeyError, error.cause
         end
 
         it "uses the SYMMETRIC_ENCRYPTION_CONFIG environment variable" do

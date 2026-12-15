@@ -26,6 +26,15 @@ module SymmetricEncryption
   class UnknownVersionError < ConfigError
   end
 
+  # A keystore could not supply the key for a cipher: its key file is missing, or does not have
+  # the permissions or owner it should, its environment variable is not set, the cloud KMS refused
+  # or could not be reached, or the key encrypting key could not decrypt the key.
+  #
+  # The error that the keystore ran into, such as one from the AWS or Google Cloud SDK, is kept
+  # as the cause.
+  class KeystoreError < ConfigError
+  end
+
   # The data cannot be decrypted with the cipher that its version selects. It is not encrypted, or
   # it was damaged, cut short or changed, or it was encrypted with another key under the same
   # version.

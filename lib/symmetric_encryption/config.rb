@@ -61,12 +61,26 @@ module SymmetricEncryption
     private_class_method :rails_application
 
     # Reads the entire configuration for all environments from the supplied file name.
+    #
+    # Raises SymmetricEncryption::ConfigError when the file, its ERB or its YAML cannot be read.
     def self.read_file(file_name)
-      config = load_yaml(ERB.new(File.new(file_name).read).result)
+      config = parse_file(file_name)
       config = deep_symbolize_keys(config)
       config.each_pair { |_env, cfg| SymmetricEncryption::Config.send(:migrate_old_formats!, cfg) }
       config
     end
+
+    # Returns [Hash] every environment in the configuration file, after evaluating its ERB.
+    #
+    # Raises SymmetricEncryption::ConfigError in place of whatever reading the file, its ERB or its
+    # YAML raised, naming the file, and keeping the original as the cause.
+    def self.parse_file(file_name)
+      load_yaml(ERB.new(File.new(file_name).read).result)
+    rescue StandardError => e
+      raise(ConfigError, "The configuration file #{file_name} could not be read: #{e.class}: #{e.message}")
+    end
+
+    private_class_method :parse_file
 
     # Write the entire configuration for all environments to the supplied file name.
     def self.write_file(file_name, config)
@@ -104,7 +118,7 @@ module SymmetricEncryption
         begin
           raise(ConfigError, "Cannot find config file: #{file_name}") unless File.exist?(file_name)
 
-          env_config = self.class.load_yaml(ERB.new(File.new(file_name).read).result)[env]
+          env_config = self.class.send(:parse_file, file_name)[env]
           raise(ConfigError, "Cannot find environment: #{env} in config file: #{file_name}") unless env_config
 
           env_config = self.class.send(:deep_symbolize_keys, env_config)

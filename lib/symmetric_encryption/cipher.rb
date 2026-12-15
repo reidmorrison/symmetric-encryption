@@ -21,7 +21,7 @@ module SymmetricEncryption
                          encoding: :base64strict,
                          **config)
       Keystore.migrate_config!(config)
-      key = Keystore.read_key(cipher_name: cipher_name, **config)
+      key = Keystore.read_key(cipher_name: cipher_name, version: version, **config)
 
       Cipher.new(
         key:               key.key,

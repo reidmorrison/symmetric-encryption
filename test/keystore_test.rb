@@ -339,7 +339,7 @@ module SymmetricEncryption
         end
 
         it "raises when the keystore cannot be determined" do
-          assert_raises(ArgumentError) { SymmetricEncryption::Keystore.keystore_for(iv: "1234567890ABCDEF") }
+          assert_raises(SymmetricEncryption::ConfigError) { SymmetricEncryption::Keystore.keystore_for(iv: "1234567890ABCDEF") }
         end
       end
 
@@ -349,7 +349,7 @@ module SymmetricEncryption
         end
 
         it "raises for an unknown keystore" do
-          error = assert_raises(ArgumentError) { SymmetricEncryption::Keystore.constantize_symbol(:no_such_keystore) }
+          error = assert_raises(SymmetricEncryption::ConfigError) { SymmetricEncryption::Keystore.constantize_symbol(:no_such_keystore) }
           assert_includes error.message, "not found"
         end
       end
@@ -532,6 +532,82 @@ module SymmetricEncryption
 
           it "cipher_name" do
             assert_equal "aes-256-cbc", config_key.cipher_name
+          end
+        end
+
+        describe "when the keystore cannot supply the key" do
+          let :env_var do
+            "TEST_KEYSTORE_ERROR_KEY"
+          end
+
+          after do
+            ENV.delete(env_var)
+          end
+
+          it "says which version's key could not be decrypted with the wrong key encrypting key" do
+            config = {
+              encrypted_key:      key2.encrypt(stored_key),
+              iv:                 stored_iv,
+              version:            7,
+              key_encrypting_key: {key: stored_key3, iv: stored_iv3}
+            }
+            error = assert_raises(SymmetricEncryption::KeystoreError) { SymmetricEncryption::Keystore.read_key(**config) }
+
+            assert_equal "The key for version 7 held by SymmetricEncryption::Keystore::Memory could not be decrypted " \
+                         "with its key encrypting key, which is not the key that encrypted it, or the encrypted key " \
+                         "has been changed.",
+                         error.message
+            assert_kind_of SymmetricEncryption::DecryptionError, error.cause
+          end
+
+          it "names the version of a nested key encrypting key that could not be read" do
+            config = {
+              encrypted_key:      key2.encrypt(stored_key),
+              iv:                 stored_iv,
+              version:            7,
+              key_encrypting_key: {key_env_var: env_var, iv: stored_iv2, key_encrypting_key: {key: stored_key3, iv: stored_iv3}}
+            }
+            error = assert_raises(SymmetricEncryption::KeystoreError) { SymmetricEncryption::Keystore.read_key(**config) }
+
+            assert_equal "The Environment Variable #{env_var} must be set with the encrypted encryption key.", error.message
+            assert_nil error.cause
+          end
+
+          it "wraps any other error the keystore runs into, keeping it as the cause" do
+            # Unlike base64strict, which ignores what is not base64, urlsafe decoding raises ArgumentError.
+            ENV[env_var] = "not base64!"
+            config       = {
+              key_env_var:        env_var,
+              encoding:           :base64urlsafe,
+              iv:                 stored_iv,
+              version:            3,
+              key_encrypting_key: {key: stored_key2, iv: stored_iv2}
+            }
+            error = assert_raises(SymmetricEncryption::KeystoreError) { SymmetricEncryption::Keystore.read_key(**config) }
+
+            assert_match(/\AThe key for version 3 held by SymmetricEncryption::Keystore::Environment could not be read: ArgumentError: /,
+                         error.message)
+            assert_kind_of ArgumentError, error.cause
+          end
+
+          it "leaves the version out when it is not known" do
+            config = {encrypted_key: key2.encrypt(stored_key), iv: stored_iv, key_encrypting_key: {key: stored_key3, iv: stored_iv3}}
+            error = assert_raises(SymmetricEncryption::KeystoreError) { SymmetricEncryption::Keystore.read_key(**config) }
+
+            assert error.message.start_with?("The key held by SymmetricEncryption::Keystore::Memory could not be decrypted")
+          end
+
+          it "is reported for the version that SymmetricEncryption::Cipher.from_config was given" do
+            config = {
+              encrypted_key:      ::Base64.strict_encode64(key2.encrypt(stored_key)),
+              iv:                 stored_iv,
+              cipher_name:        "aes-256-cbc",
+              version:            9,
+              key_encrypting_key: {key: stored_key3, iv: stored_iv3}
+            }
+            error = assert_raises(SymmetricEncryption::KeystoreError) { SymmetricEncryption::Cipher.from_config(**config) }
+
+            assert_includes error.message, "The key for version 9 held by SymmetricEncryption::Keystore::Memory"
           end
         end
       end

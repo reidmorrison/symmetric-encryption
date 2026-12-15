@@ -250,23 +250,50 @@ module SymmetricEncryption
     # Returns [Key] by recursively navigating the config tree.
     #
     # Supports N level deep key encrypting keys.
-    # `version` is named only to keep it out of `args`, which is passed on to the keystore.
-    # rubocop:disable Lint/UnusedMethodArgument
-    def self.read_key(iv:, key: nil, key_encrypting_key: nil, cipher_name: "aes-256-cbc", keystore: nil, version: 0, **args)
-      # rubocop:enable Lint/UnusedMethodArgument
+    #
+    # `version` is the version of the cipher whose key is being read, which is only used to say
+    # which key could not be read, and is kept out of `args`, which is passed on to the keystore.
+    #
+    # Raises SymmetricEncryption::KeystoreError when a keystore cannot supply its key, and
+    # SymmetricEncryption::ConfigError when the configuration names no keystore it knows.
+    def self.read_key(iv:, key: nil, key_encrypting_key: nil, cipher_name: "aes-256-cbc", keystore: nil, version: nil, **args)
       if key_encrypting_key.is_a?(Hash)
         # Recurse up the chain returning the parent key_encrypting_key
-        key_encrypting_key = read_key(cipher_name: cipher_name, **key_encrypting_key)
+        key_encrypting_key = read_key(cipher_name: cipher_name, **key_encrypting_key, version: version)
       end
 
       unless key
         keystore_class = keystore ? constantize_symbol(keystore) : keystore_for(args)
         store          = keystore_class.new(key_encrypting_key: key_encrypting_key, **args)
-        key            = store.read
+        key            = read_from(store, version)
       end
 
       Key.new(key: key, iv: iv, cipher_name: cipher_name)
     end
+
+    # Returns [String] the key that `store` holds.
+    #
+    # Raises SymmetricEncryption::KeystoreError in place of whatever else the keystore ran into,
+    # such as an error from the AWS or Google Cloud SDK, or a key encrypting key that cannot decrypt
+    # the key, naming the version and the keystore, and keeping the original as the cause. A
+    # ConfigError, KeystoreError included, already says what is wrong, and is raised as it is.
+    def self.read_from(store, version)
+      store.read
+    rescue ConfigError
+      raise
+    rescue DecryptionError
+      raise(KeystoreError, "#{key_description(store, version)} could not be decrypted with its key encrypting key, " \
+                           "which is not the key that encrypted it, or the encrypted key has been changed.")
+    rescue StandardError => e
+      raise(KeystoreError, "#{key_description(store, version)} could not be read: #{e.class}: #{e.message}")
+    end
+    private_class_method :read_from
+
+    # Returns [String] which key `store` holds, for messages.
+    def self.key_description(store, version)
+      "The key#{" for version #{version}" if version} held by #{store.class.name}"
+    end
+    private_class_method :key_description
 
     #
     # Internal use only methods
@@ -282,7 +309,11 @@ module SymmetricEncryption
       elsif config[:key_env_var]
         Keystore::Environment
       else
-        raise(ArgumentError, "Unknown keystore supplied in config")
+        raise(
+          ConfigError,
+          "The cipher configuration does not say where its key is: supply one of key, keystore, encrypted_key, " \
+          "key_filename or key_env_var."
+        )
       end
     end
 
@@ -291,7 +322,7 @@ module SymmetricEncryption
       begin
         Object.const_get(klass)
       rescue NameError
-        raise(ArgumentError, "Keystore: #{symbol.inspect} not found. Looking for: #{klass}")
+        raise(ConfigError, "Keystore: #{symbol.inspect} not found. Looking for: #{klass}")
       end
     end
 

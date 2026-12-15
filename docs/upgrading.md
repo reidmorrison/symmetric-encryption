@@ -200,11 +200,17 @@ its class says what went wrong, rather than which library noticed it. See
 
 | v4 | v5 |
 |---|---|
-| `OpenSSL::Cipher::CipherError`, for a value or file that cannot be decrypted, or a key encrypting key that cannot decrypt its key | `SymmetricEncryption::DecryptionError`, with OpenSSL's error as its `cause` |
+| `OpenSSL::Cipher::CipherError`, for a value or file that cannot be decrypted | `SymmetricEncryption::DecryptionError`, with OpenSSL's error as its `cause` |
 | `Zlib::DataError` and the other `Zlib::Error`s, for a compressed value that cannot be decompressed | `SymmetricEncryption::DecryptionError`, with Zlib's error as its `cause` |
 | `SymmetricEncryption::CipherError`, for a version that no configured cipher has | `SymmetricEncryption::UnknownVersionError`, a `SymmetricEncryption::ConfigError` |
 | `ArgumentError`, for a header holding an iv or a key of the wrong length | `SymmetricEncryption::DecryptionError` |
 | `ArgumentError`, for a value that is not base64 under `encoding: base64urlsafe` | `SymmetricEncryption::DecryptionError`, so that `try_decrypt` returns `nil` for it |
+| `OpenSSL::Cipher::CipherError`, for a key encrypting key that cannot decrypt its key when the configuration is loaded | `SymmetricEncryption::KeystoreError`, a `SymmetricEncryption::ConfigError`, naming the version |
+| `RuntimeError`, for a `key_env_var` that is not set, or a Google Cloud KMS keystore without `GOOGLE_CLOUD_PROJECT` or `GOOGLE_CLOUD_KEYFILE` | `SymmetricEncryption::KeystoreError` |
+| The AWS or Google Cloud SDK's own errors, for a KMS that refused or could not be reached when the configuration is loaded | `SymmetricEncryption::KeystoreError`, with the SDK's error as its `cause` |
+| `SymmetricEncryption::ConfigError`, for a key file that is missing or does not have the permissions, owner or group it should | `SymmetricEncryption::KeystoreError`, which is still a `ConfigError` |
+| `ArgumentError`, for a cipher that does not say where its key is, or a `keystore:` that does not exist | `SymmetricEncryption::ConfigError` |
+| `Psych::SyntaxError`, or whatever the ERB raised, for a configuration file that cannot be read | `SymmetricEncryption::ConfigError` naming the file, with the original as its `cause` |
 
 **A `rescue OpenSSL::Cipher::CipherError` no longer rescues data that cannot be decrypted.** The error
 propagates instead. Rescue `SymmetricEncryption::DecryptionError` in its place, along with

@@ -287,8 +287,9 @@ Every exception that Symmetric Encryption raises itself is a `SymmetricEncryptio
 
 | Exception | Raised when | Who acts |
 |---|---|---|
-| `SymmetricEncryption::ConfigError` | The configuration is wrong, such as a configuration file that cannot be found, or nothing has been configured yet. | Whoever runs the application: fix the configuration and start it again. |
+| `SymmetricEncryption::ConfigError` | The configuration is wrong, such as a configuration file that cannot be found or whose ERB or YAML cannot be read, a cipher that does not say where its key is, or nothing has been configured yet. | Whoever runs the application: fix the configuration and start it again. |
 | `SymmetricEncryption::UnknownVersionError`, a `ConfigError` | No configured cipher has the version that a value or file names in its header, or that was asked for with `version:`. | Whoever runs the application: put the key for that version back as a secondary cipher. |
+| `SymmetricEncryption::KeystoreError`, a `ConfigError` | A keystore cannot supply the key for a cipher: its key file is missing or does not have the permissions or owner it should, its environment variable is not set, the cloud KMS refused or could not be reached, or its key encrypting key cannot decrypt it. | Whoever runs the application: put the key, its file or the access to the KMS right, and start it again. |
 | `SymmetricEncryption::DecryptionError` | The data cannot be decrypted with the cipher that its version selects. It is not encrypted, it has been damaged, cut short or changed, or it was encrypted with another key under the same version. | Whoever owns the data, since no configuration reads it. |
 
 `DecryptionError` is deliberately a single class. Which of those it is cannot be told apart
@@ -297,6 +298,11 @@ same way, and `aes-256-cbc` cannot detect most of them at all. The error that Op
 is kept as its `cause`, and neither quotes the data. Under `aes-256-cbc`, a damaged compressed
 stream can still raise `Zlib::GzipReader`'s own errors from a read inside the block of
 `Reader.open`: see [Errors while reading](files.html#errors-while-reading).
+
+`KeystoreError` names the version of the cipher whose key could not be read, and the keystore that
+holds it. The error the keystore ran into, such as one from the AWS or Google Cloud SDK, is kept as
+its `cause`. It is a `ConfigError`, so a `rescue SymmetricEncryption::ConfigError` around loading
+the configuration still rescues a key file that cannot be read.
 
 Keeping `UnknownVersionError` apart from `DecryptionError` means that a job which skips the records
 it cannot decrypt does not quietly skip every record when a key has been removed from the

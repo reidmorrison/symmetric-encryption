@@ -204,6 +204,15 @@ This project adheres to [Semantic Versioning](http://semver.org/).
     `SymmetricEncryption::ConfigError`, not a `DecryptionError`, because the fix is to configure
     the key: a job that skips records it cannot decrypt then stops, rather than skipping every record
     once a key has been removed too early.
+  - `SymmetricEncryption::KeystoreError`, also a `ConfigError`, for a keystore that cannot supply
+    its key when the configuration is loaded, naming the version and the keystore. It replaces the
+    `OpenSSL::Cipher::CipherError` of a key encrypting key that cannot decrypt its key, the bare
+    `RuntimeError` of an unset `key_env_var`, `GOOGLE_CLOUD_PROJECT` or `GOOGLE_CLOUD_KEYFILE`, and
+    the AWS and Google Cloud SDKs' own errors, which are kept as its `cause`. A key file that is
+    missing or too open raised `ConfigError` and still does, now as this subclass.
+  - `SymmetricEncryption::ConfigError` for a configuration file whose ERB or YAML cannot be read,
+    which raised `Psych::SyntaxError` or whatever the ERB raised, and for a cipher that does not say
+    where its key is or names a keystore that does not exist, which raised `ArgumentError`.
   - `ArgumentError` for a mistake in the arguments a method is called with, such as a `chunk_size`
     that a header cannot record, which raised `SymmetricEncryption::CipherError`.
 
