@@ -116,7 +116,7 @@ class CipherTest < Minitest::Test
       it "refuses a version that no cipher has" do
         buffer = "#{SymmetricEncryption::Header::MAGIC_HEADER}\xFF\x00 and the rest".b
 
-        assert_raises SymmetricEncryption::CipherError do
+        assert_raises SymmetricEncryption::UnknownVersionError do
           SymmetricEncryption::Header.cipher_for(buffer)
         end
       end
@@ -205,7 +205,7 @@ class CipherTest < Minitest::Test
       it "raises when the auth tag is not known yet" do
         header = SymmetricEncryption::Header.new(version: 2, authenticated: true)
 
-        error = assert_raises SymmetricEncryption::CipherError do
+        error = assert_raises SymmetricEncryption::Error do
           header.to_s
         end
 
@@ -238,7 +238,7 @@ class CipherTest < Minitest::Test
     describe "#auth_tag=" do
       # OpenSSL accepts a truncated auth tag, and a truncated tag is not expensive to forge.
       it "rejects an auth tag that is too short" do
-        error = assert_raises SymmetricEncryption::CipherError do
+        error = assert_raises ArgumentError do
           SymmetricEncryption::Header.new(version: 2).auth_tag = "1234"
         end
 
@@ -246,7 +246,7 @@ class CipherTest < Minitest::Test
       end
 
       it "rejects an auth tag that is too long" do
-        assert_raises SymmetricEncryption::CipherError do
+        assert_raises ArgumentError do
           SymmetricEncryption::Header.new(version: 2).auth_tag = "1234567890ABCDEFG"
         end
       end
@@ -298,7 +298,7 @@ class CipherTest < Minitest::Test
           buffer = binary_encrypted_value.dup
           buffer.setbyte(5, buffer.getbyte(5) | flag)
 
-          error = assert_raises SymmetricEncryption::CipherError do
+          error = assert_raises SymmetricEncryption::DecryptionError do
             SymmetricEncryption::Header.new.parse(buffer)
           end
 
@@ -310,7 +310,7 @@ class CipherTest < Minitest::Test
       # than there is.
       describe "a header that ends part way through" do
         def refutes_parsing(buffer)
-          error = assert_raises SymmetricEncryption::CipherError do
+          error = assert_raises SymmetricEncryption::DecryptionError do
             SymmetricEncryption::Header.new.parse(buffer)
           end
 
@@ -339,7 +339,7 @@ class CipherTest < Minitest::Test
         prefix = "#{SymmetricEncryption::Header::MAGIC_HEADER}#{SymmetricEncryption.cipher.version.chr}\x20".b
         buffer = "#{prefix}#{[nested.bytesize].pack('v')}#{nested}#{'y' * 16}".b
 
-        error = assert_raises SymmetricEncryption::CipherError do
+        error = assert_raises SymmetricEncryption::DecryptionError do
           SymmetricEncryption::Header.new.parse(buffer)
         end
 

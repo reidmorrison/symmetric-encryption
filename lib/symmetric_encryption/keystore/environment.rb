@@ -47,7 +47,10 @@ module SymmetricEncryption
       # Returns the Encryption key in the clear.
       def read
         encrypted = ENV.fetch(key_env_var, nil)
-        raise "The Environment Variable #{key_env_var} must be set with the encrypted encryption key." unless encrypted
+        unless encrypted
+          raise(SymmetricEncryption::KeystoreError,
+                "The Environment Variable #{key_env_var} must be set with the encrypted encryption key.")
+        end
 
         binary = encoder.decode(encrypted)
         key_encrypting_key.decrypt(binary)

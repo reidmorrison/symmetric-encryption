@@ -83,7 +83,7 @@ module SymmetricEncryption
       # Returns the Encryption key in the clear.
       def read
         unless ::File.exist?(file_name)
-          raise(SymmetricEncryption::ConfigError,
+          raise(SymmetricEncryption::KeystoreError,
                 "Symmetric Encryption key file: '#{file_name}' not found")
         end
 

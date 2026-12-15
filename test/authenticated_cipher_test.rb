@@ -195,7 +195,7 @@ class AuthenticatedCipherTest < Minitest::Test
         tampered = binary_value.dup
         tampered.setbyte(tampered.bytesize - 1, tampered.getbyte(tampered.bytesize - 1) ^ 0xFF)
 
-        assert_raises OpenSSL::Cipher::CipherError do
+        assert_raises SymmetricEncryption::DecryptionError do
           the_cipher.binary_decrypt(tampered)
         end
       end
@@ -207,7 +207,7 @@ class AuthenticatedCipherTest < Minitest::Test
         # Turn on the compressed flag.
         tampered.setbyte(5, tampered.getbyte(5) | 0b1000_0000)
 
-        assert_raises OpenSSL::Cipher::CipherError do
+        assert_raises SymmetricEncryption::DecryptionError do
           the_cipher.binary_decrypt(tampered)
         end
       end
@@ -216,7 +216,7 @@ class AuthenticatedCipherTest < Minitest::Test
         tampered = binary_value.dup
         tampered.setbyte(8, tampered.getbyte(8) ^ 0xFF)
 
-        assert_raises OpenSSL::Cipher::CipherError do
+        assert_raises SymmetricEncryption::DecryptionError do
           the_cipher.binary_decrypt(tampered)
         end
       end
@@ -224,7 +224,7 @@ class AuthenticatedCipherTest < Minitest::Test
       it "refuses a value with no auth tag" do
         unauthenticated = the_previous_cipher.binary_encrypt(clear_value, header: false)
 
-        error = assert_raises SymmetricEncryption::CipherError do
+        error = assert_raises SymmetricEncryption::DecryptionError do
           the_cipher.binary_decrypt(unauthenticated)
         end
 
@@ -240,7 +240,7 @@ class AuthenticatedCipherTest < Minitest::Test
           version: the_cipher.version, iv: header.iv, cipher_name: "aes-256-cbc", auth_tag: header.auth_tag
         )
 
-        error = assert_raises SymmetricEncryption::CipherError do
+        error = assert_raises SymmetricEncryption::DecryptionError do
           the_cipher.binary_decrypt(forged.to_s + binary_value[offset..])
         end
 
@@ -260,7 +260,7 @@ class AuthenticatedCipherTest < Minitest::Test
           version: the_cipher.version, iv: header.iv + [2].pack("N"), cipher_name: "aes-256-ctr"
         )
 
-        error = assert_raises SymmetricEncryption::CipherError do
+        error = assert_raises SymmetricEncryption::DecryptionError do
           the_cipher.binary_decrypt(forged.to_s + encrypted.pack("C*"))
         end
 
@@ -274,7 +274,7 @@ class AuthenticatedCipherTest < Minitest::Test
           version: the_cipher.version, iv: header.iv + [2].pack("N"), cipher_name: "aes-256-ctr"
         )
 
-        assert_raises SymmetricEncryption::CipherError do
+        assert_raises SymmetricEncryption::DecryptionError do
           SymmetricEncryption.decrypt(the_cipher.encode(forged.to_s + binary_value[offset..]))
         end
       end
@@ -286,7 +286,7 @@ class AuthenticatedCipherTest < Minitest::Test
           version: the_cipher.version, iv: header.iv, cipher_name: "not-a-cipher", auth_tag: header.auth_tag
         )
 
-        error = assert_raises SymmetricEncryption::CipherError do
+        error = assert_raises SymmetricEncryption::DecryptionError do
           the_cipher.binary_decrypt(forged.to_s + binary_value[offset..])
         end
 
@@ -297,13 +297,17 @@ class AuthenticatedCipherTest < Minitest::Test
       # as a header. The module level api has to parse the header once, and not again on what
       # follows it.
       it "decrypts a value whose encrypted data begins with the magic header" do
-        iv        = OpenSSL::Random.random_bytes(12)
-        keystream = OpenSSL::Cipher.new("aes-256-gcm").encrypt
-        keystream.key = the_cipher.send(:key)
-        keystream.iv  = iv
-        prefix        = "#{SymmetricEncryption::Header::MAGIC_HEADER}\x02\x00".b
+        iv = OpenSSL::Random.random_bytes(12)
+        # GCM encrypts the first block by XORing it with the block cipher's output for the iv
+        # followed by a counter of 2. Computed directly, since JRuby's GCM cipher holds back its
+        # output until `final`.
+        block_cipher         = OpenSSL::Cipher.new("aes-256-ecb").encrypt
+        block_cipher.key     = the_cipher.send(:key)
+        block_cipher.padding = 0
+        keystream            = block_cipher.update("#{iv}\x00\x00\x00\x02".b)
+        prefix               = "#{SymmetricEncryption::Header::MAGIC_HEADER}\x02\x00".b
         # Chosen so that it encrypts to the magic header followed by a version and no flags.
-        encrypts_to_prefix = prefix.bytes.zip(keystream.update("\x00".b * prefix.bytesize).bytes).map { |a, b| a ^ b }
+        encrypts_to_prefix = prefix.bytes.zip(keystream.bytes).map { |a, b| a ^ b }
         value              = "#{encrypts_to_prefix.pack('C*')}and the rest of the value".b
 
         header            = SymmetricEncryption::Header.new(version: the_cipher.version, iv: iv, authenticated: true)
@@ -320,19 +324,20 @@ class AuthenticatedCipherTest < Minitest::Test
 
       # Even one that encrypted it correctly, with an auth tag covering the name: OpenSSL also calls
       # ciphers authenticated that verify nothing outside TLS, such as `aes-256-cbc-hmac-sha256`.
+      # `aes-128-gcm` rather than, say, `chacha20-poly1305`, which JRuby's OpenSSL does not support.
       it "refuses a value whose header names another authenticated cipher" do
         iv     = OpenSSL::Random.random_bytes(12)
         header = SymmetricEncryption::Header.new(
-          version: the_cipher.version, iv: iv, cipher_name: "chacha20-poly1305", authenticated: true
+          version: the_cipher.version, iv: iv, cipher_name: "aes-128-gcm", authenticated: true
         )
-        openssl           = OpenSSL::Cipher.new("chacha20-poly1305").encrypt
-        openssl.key       = the_cipher.send(:key)
+        openssl           = OpenSSL::Cipher.new("aes-128-gcm").encrypt
+        openssl.key       = the_cipher.send(:key)[0, 16]
         openssl.iv        = iv
         openssl.auth_data = header.auth_data
         encrypted         = openssl.update(clear_value) + openssl.final
         header.auth_tag   = openssl.auth_tag(16)
 
-        error = assert_raises SymmetricEncryption::CipherError do
+        error = assert_raises SymmetricEncryption::DecryptionError do
           the_cipher.binary_decrypt(header.to_s + encrypted)
         end
 
@@ -349,11 +354,35 @@ class AuthenticatedCipherTest < Minitest::Test
           version: the_previous_cipher.version, iv: header.iv, cipher_name: "not-a-cipher"
         )
 
-        error = assert_raises SymmetricEncryption::CipherError do
+        error = assert_raises SymmetricEncryption::DecryptionError do
           the_previous_cipher.binary_decrypt(forged.to_s + previous_value[offset..])
         end
 
         assert_includes error.message, "not-a-cipher"
+      end
+
+      # Which leaves nothing to decrypt, something JRuby's OpenSSL refuses to be given, unlike MRI's.
+      # It has to fail as any other value that cannot be decrypted does, so that `try_decrypt`
+      # returns nil rather than raising.
+      describe "a value cut down to its header" do
+        it "is refused under an authenticated cipher" do
+          offset = SymmetricEncryption::Header.new.parse(binary_value)
+
+          assert_raises SymmetricEncryption::DecryptionError do
+            the_cipher.binary_decrypt(binary_value.byteslice(0, offset))
+          end
+          assert_nil SymmetricEncryption.try_decrypt(the_cipher.encode(binary_value.byteslice(0, offset)))
+        end
+
+        it "is refused under an unauthenticated cipher" do
+          previous_value = the_previous_cipher.binary_encrypt(clear_value, random_iv: true)
+          offset         = SymmetricEncryption::Header.new.parse(previous_value)
+
+          assert_raises SymmetricEncryption::DecryptionError do
+            the_previous_cipher.binary_decrypt(previous_value.byteslice(0, offset))
+          end
+          assert_nil SymmetricEncryption.try_decrypt(the_previous_cipher.encode(previous_value.byteslice(0, offset)))
+        end
       end
     end
 
@@ -388,7 +417,7 @@ class AuthenticatedCipherTest < Minitest::Test
         )
         File.binwrite(the_file_name, forged.to_s + buffer[offset..])
 
-        error = assert_raises SymmetricEncryption::CipherError do
+        error = assert_raises SymmetricEncryption::DecryptionError do
           SymmetricEncryption::Reader.open(the_file_name, &:read)
         end
 
@@ -430,7 +459,7 @@ class AuthenticatedCipherTest < Minitest::Test
           offset = header.parse(buffer)
           forge(header, buffer[offset..], iv: header.iv + [2].pack("N"))
 
-          error = assert_raises SymmetricEncryption::CipherError do
+          error = assert_raises SymmetricEncryption::DecryptionError do
             SymmetricEncryption::Reader.open(the_file_name, &:read)
           end
 
@@ -448,7 +477,7 @@ class AuthenticatedCipherTest < Minitest::Test
 
           forge(header, buffer[offset..])
 
-          error = assert_raises SymmetricEncryption::CipherError do
+          error = assert_raises SymmetricEncryption::DecryptionError do
             SymmetricEncryption::Reader.open(the_file_name, &:read)
           end
 

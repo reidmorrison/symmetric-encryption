@@ -390,7 +390,7 @@ class EncryptedAttributeVersionTest < Minitest::Test
     end
 
     it "raises when no cipher has the version declared" do
-      assert_raises SymmetricEncryption::CipherError do
+      assert_raises SymmetricEncryption::UnknownVersionError do
         SymmetricEncryption::ActiveRecord::EncryptedAttribute.new(version: 99).serialize("value")
       end
     end

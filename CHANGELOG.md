@@ -3,7 +3,7 @@
 All notable changes to this project will be documented in this file.
 This project adheres to [Semantic Versioning](http://semver.org/).
 
-## [5.0.0] Unreleased
+## [5.0.0] 2026-12-15
 
 ### Breaking changes
 
@@ -184,11 +184,55 @@ This project adheres to [Semantic Versioning](http://semver.org/).
   returning `nil`. `SymmetricEncryption.cipher(9).encrypt("value")` reported
   `NoMethodError: undefined method 'encrypt' for nil`, which named neither the version that was
   asked for nor the versions that are available. It now raises
-  `SymmetricEncryption::CipherError` naming both.
+  `SymmetricEncryption::UnknownVersionError` naming both.
 
   `Writer`, `Header` and `ReEncryptFiles` each carried their own check for the `nil`. Those have
   been removed, since they can no longer be reached. `ReEncryptFiles.new(version:)` raised
-  `ArgumentError` for an unknown version and now raises `SymmetricEncryption::CipherError`.
+  `ArgumentError` for an unknown version and now raises `SymmetricEncryption::UnknownVersionError`.
+- Every exception that Symmetric Encryption raises itself is a `SymmetricEncryption::Error`, and its
+  class now says what went wrong rather than which library noticed it, so that an application can
+  rescue what it means to handle without knowing that OpenSSL and Zlib are underneath:
+  - `SymmetricEncryption::DecryptionError` for data that cannot be decrypted: not encrypted, damaged,
+    cut short or changed, or encrypted with another key under the same version. It replaces
+    `OpenSSL::Cipher::CipherError`, the `Zlib::Error`s of a value or file that cannot be
+    decompressed, and the `ArgumentError` of a header holding an iv of the wrong length, or of a
+    value that is not base64 under `encoding: base64urlsafe`, each kept as its `cause`. Under 4.6
+    the same failure raised any of those depending on the cipher and on where it was found. It is
+    deliberately one class, since an authenticated cipher reports a changed value and a value
+    encrypted with another key the same way.
+  - `SymmetricEncryption::UnknownVersionError` for a version that no configured cipher has. It is a
+    `SymmetricEncryption::ConfigError`, not a `DecryptionError`, because the fix is to configure
+    the key: a job that skips records it cannot decrypt then stops, rather than skipping every record
+    once a key has been removed too early.
+  - `SymmetricEncryption::KeystoreError`, also a `ConfigError`, for a keystore that cannot supply
+    its key when the configuration is loaded, naming the version and the keystore. It replaces the
+    `OpenSSL::Cipher::CipherError` of a key encrypting key that cannot decrypt its key, the bare
+    `RuntimeError` of an unset `key_env_var`, `GOOGLE_CLOUD_PROJECT` or `GOOGLE_CLOUD_KEYFILE`, and
+    the AWS and Google Cloud SDKs' own errors, which are kept as its `cause`. A key file that is
+    missing or too open raised `ConfigError` and still does, now as this subclass.
+  - `SymmetricEncryption::ConfigError` for a configuration file whose ERB or YAML cannot be read,
+    which raised `Psych::SyntaxError` or whatever the ERB raised, for one that is empty, which raised
+    `NoMethodError`, and for a cipher that does not say where its key is, names a keystore that does
+    not exist, or leaves out a setting that its keystore needs, which raised `ArgumentError`.
+  - `SymmetricEncryption::CoercionError` for a decrypted value that cannot be converted to the
+    `type:` asked for, which raised `Coercible::UnsupportedCoercion`, `JSON::ParserError`, a
+    `Psych::Exception`, `ArgumentError` or `FloatDomainError`. It names the original's class, but
+    does not keep it as its `cause`, since the original's message quotes the decrypted value.
+  - `ArgumentError` for a mistake in the arguments a method is called with, such as a `chunk_size`
+    that a header cannot record, which raised `SymmetricEncryption::CipherError`, or a
+    `cipher_name` that OpenSSL does not support, given to `Cipher.new` or `Key.new`, or held by a
+    cipher in the configuration file, which raised OpenSSL's own error.
+
+  **A `rescue OpenSSL::Cipher::CipherError` no longer rescues data that cannot be decrypted.** Rescue
+  `SymmetricEncryption::DecryptionError` in its place. `SymmetricEncryption::CipherError`, which
+  meant all of these at once, is now a deprecated name for `SymmetricEncryption::Error`, so a
+  `rescue SymmetricEncryption::CipherError` still rescues everything it did, and a `ConfigError`
+  too: a loop that rescues it to skip values it cannot decrypt now skips every value when no key
+  is configured. It will be removed in v6. IOStreams 3.0 reports a `.enc` file that cannot be
+  decrypted as `MissingKey` rather than `Corrupt` under v5, since it takes every
+  `SymmetricEncryption::CipherError` for a missing key. IOStreams 3.1 reads `.enc` through this
+  gem's own format, see Added, which IOStreams 3.0 can be told to use. See
+  [Upgrading](https://encryption.reidmorrison.com/upgrading.html#exceptions-have-classes-of-their-own).
 - `ReEncryptFiles#process_directory` no longer raises for a file it cannot re-encrypt. It names
   the file, goes on to the others, and returns the names of every file it could not re-encrypt. A
   task that relied on the exception to stop, before removing the old key for example, has to check
@@ -483,6 +527,26 @@ This project adheres to [Semantic Versioning](http://semver.org/).
   `Writer.open` an already open stream rather than a file name, so the compression default it
   reaches is unaffected, and its own streams were already being closed by the layer above.
 
+- `Writer.open(stream, close_stream: false)` leaves a stream that was passed in open once the block
+  is done with it, while still finishing the encrypted stream, or abandoning it when the block
+  raises. The only way to keep the stream open was `Writer.new` and `close(false)`, which gives up
+  the abandoning, so code that hands Symmetric Encryption a stream that it does not own, as
+  IOStreams does, had to do that itself. `Writer#abandon(close_stream: false)` does the same for a
+  writer created with `new`.
+
+- `SymmetricEncryption::IOStreams::Format` reads and writes `.enc` files for
+  [IOStreams](https://iostreams.reidmorrison.com/), which IOStreams 3.1 and later use in place of
+  the copy they used to carry, so that the gem that encrypts the files decides what their options
+  are and what each failure means. Under v5, IOStreams 3.0's copy reports a file that cannot be
+  decrypted as a missing key. This format tags `UnknownVersionError` and `ConfigError` as
+  `IOStreams::Errors::MissingKey`, and `DecryptionError`, damaged compressed data and an empty
+  file as `IOStreams::Errors::Corrupt`, takes the options IOStreams 3.0 took with the same
+  defaults, adds `chunk_size`, and reads every file that IOStreams 3.0 wrote with v4.6. Register it
+  with `IOStreams.register_extension(:enc, SymmetricEncryption::IOStreams::Format)` to use it
+  under IOStreams 3.0. Neither gem depends on the other: requiring this one does not load
+  IOStreams. See
+  [Streaming with IOStreams](https://encryption.reidmorrison.com/files.html#streaming-with-iostreams).
+
 - The [Security Guide](https://encryption.reidmorrison.com/security.html#post-quantum-security)
   now says where Symmetric Encryption stands against quantum computers. AES with a 256 bit key
   needs no replacement: what is at risk is the public key cryptography that carries keys to the
@@ -559,12 +623,31 @@ This project adheres to [Semantic Versioning](http://semver.org/).
   place of the first.
 
   An exception from the block now abandons the stream instead: nothing more is written, and the
-  file or stream is closed. A chunked stream then fails to read as truncated, data that fitted in
-  one chunk is not written at all, and under `aes-256-cbc` the stream is left without its final
-  block. A `break` or `return` out of the block still finishes the stream. The new
+  file or stream is closed. So does killing the thread while the block runs, or `Thread.exit` from
+  within it: neither raises anything in the block, and both used to finish the stream in the same
+  way. A chunked stream then fails to read as
+  truncated, data that fitted in one chunk is not written at all, and under `aes-256-cbc` the
+  stream is left without its final block. A `break` or `return` out of the block still finishes
+  the stream, as does a block that only started once its thread was being killed, from an `ensure`
+  for example, since the kill does not cut that block short. The new
   `Writer#abandon` does the same for a writer created with `new`. `Writer#write` now raises
   `IOError` once the writer is closed, as `IO#write` does. It used to accept the data, and under
   `aes-256-cbc` appended it after the end of the stream, which left the stream unreadable.
+- A block given to `Writer.open` that called `finish` on the `Zlib::GzipWriter` it was given, as
+  it is when compressing, the default, left the writer beneath it open, since `.open` took the
+  finished `GzipWriter` for a stream that the block had closed itself. The writer still held its
+  final block, or under an authenticated cipher such as `aes-256-gcm` its last chunk, so data that
+  fitted in one chunk was never written at all. `.open` now finishes the writer whenever the block
+  has not closed it.
+- `Writer#flush` returned the result of flushing the stream beneath it, which for an `IO` is that
+  stream itself, so `writer.flush.puts(line)` wrote the line unencrypted into the middle of the
+  encrypted output. That output then failed to decrypt, or under `aes-256-cbc` could decrypt
+  without an error into the wrong data. Code that called `flush` on a writer from `Writer.new`, or
+  from `Writer.open` with `compress: false`, which yields the writer itself, was affected. With
+  compression `Writer.open` yields a `Zlib::GzipWriter`, whose `flush` never returns the stream
+  beneath it. `Writer#flush` now returns the writer, as `IO#flush` returns the `IO`, and
+  `Reader#flush` returns the reader, where it returned the stream beneath it, which read the
+  encrypted data.
 - `Writer.open` and `Reader.open` left open the file they had opened from a file name when they
   failed before handing over the writer or reader, for example on a `version:` that is not
   configured, a chunk size that cannot be used, a misspelt keyword, or a file encrypted with a key
@@ -584,6 +667,11 @@ This project adheres to [Semantic Versioning](http://semver.org/).
   database, because it compared a decrypted `nil` against the value that was assigned. Active Record
   skips `*_before_type_cast` while an attribute is changed in place, so
   `validates :age, numericality: true` passed silently on `person.age = "abc"`.
+- `symmetric-encryption --version` and `--ciphers` showed the version of the openssl gem, such as
+  `OpenSSL v4.1.0`, as the version of OpenSSL. They now show the OpenSSL library in use, such as
+  `OpenSSL 3.5.5 27 Jan 2026`, and `--version` shows the gem's version as `Ruby/OpenSSL v4.1.0`.
+  On JRuby the library is JRuby-OpenSSL, and `Ruby/OpenSSL` is the version of the openssl gem's
+  API that it implements.
 - `symmetric-encryption --rotate-kek` raised `ArgumentError` on every supported Ruby.
   `Keystore.rotate_key_encrypting_keys!` passed a Hash positionally to two methods that only
   accept keyword arguments, so rotating key encrypting keys was impossible.
@@ -632,7 +720,9 @@ This project adheres to [Semantic Versioning](http://semver.org/).
   Hash it was written as, rather than being rebuilt, and has to be rebuilt by the caller. A value
   written some other way that only `JSON.load` could read now raises `JSON::ParserError`.
 - `Writer#write` returned `data.length` after coercing the value with `to_s`, so writing anything
-  that is not a String raised `NoMethodError`. It now returns the number of bytes written.
+  that is not a String raised `NoMethodError`. It now returns the number of bytes written, as
+  `IO#write` does, and `Writer#size` counts bytes as well. Both counted characters, which differ
+  from bytes for any text outside ASCII.
 - `SymmetricEncryption.encrypted?` returned `false` for correctly encrypted values after the
   primary cipher was replaced, which every `Config.load!` and `SymmetricEncryption.cipher=` does.
   It compared against a module level copy of the magic header, taken from whichever cipher
@@ -658,11 +748,14 @@ This project adheres to [Semantic Versioning](http://semver.org/).
   one value in 4 billion encrypted with a random iv, and every value of some inputs encrypted
   without one. It removed the header and then had the cipher parse what followed as if it were
   another header. `Cipher#decrypt` was unaffected.
-- A damaged or hostile header raises `SymmetricEncryption::CipherError` instead of `NoMethodError`
+- A damaged or hostile header raises `SymmetricEncryption::DecryptionError` instead of `NoMethodError`
   or `TypeError` when it ends part way through one of its fields, and instead of exhausting the
   stack with a `SystemStackError`, which `rescue => e` does not catch, when the key it holds is
   itself encrypted with a key of its own, nested thousands of times over. No version has ever
   written a nested key.
+- On JRuby, `SymmetricEncryption.try_decrypt` raised `ArgumentError` for a value cut down to its
+  header, rather than returning `nil`, and `Writer#write` raised it when given an empty string.
+  JRuby's OpenSSL refuses to be given nothing to encrypt or decrypt, where MRI's accepts it.
 - Keys and decrypted data no longer show up in `inspect`, and so in console sessions, exceptions
   and log lines that describe an object. `SymmetricEncryption::Key` showed its key, a parsed
   `SymmetricEncryption::Header` the decrypted key of the data, `SymmetricEncryption::Reader` the
@@ -671,10 +764,10 @@ This project adheres to [Semantic Versioning](http://semver.org/).
   what it may show, the way `SymmetricEncryption::Cipher` always has: `Key` and `Header` show
   `[FILTERED]` in place of the key, and `Reader` and `Config` leave out what they read. So does
   `SymmetricEncryption::Writer`, which holds the data and the key of an authenticated stream.
-- A decrypted value that cannot be converted to the `type:` asked for, such as `:integer` or
-  `:json`, raises the same `Coercible::UnsupportedCoercion` or `JSON::ParserError` as before, but
-  its message no longer quotes the decrypted value, and the original error, which did, is no longer
-  attached as its cause. Error trackers report both.
+- The error raised for a decrypted value that cannot be converted to the `type:` asked for, such
+  as `:integer` or `:json`, quoted the decrypted value in its message, and so did the original
+  error attached as its cause. Error trackers report both. It is now a
+  `SymmetricEncryption::CoercionError` that quotes neither, and has no cause.
 
 ### Fixed: key rotation
 
@@ -746,6 +839,10 @@ This project adheres to [Semantic Versioning](http://semver.org/).
   installed even when it was. They now run, and skip with an explanatory message only when
   MongoDB is genuinely unavailable. Added `docker-compose.yml` to run MongoDB locally.
 - Added SimpleCov, enabled with `COVERAGE=true`.
+- CI also runs the suite on JRuby 10.0 and 10.1. Their `openssl` is JRuby-OpenSSL, built on Java's
+  cryptography rather than on OpenSSL, and it differs from MRI's in ways that no run on MRI can
+  catch. Running there found the JRuby bugs listed under Fixed, and more in code that is new in this
+  release.
 
 ## [4.6.0] 2022-11-06
 

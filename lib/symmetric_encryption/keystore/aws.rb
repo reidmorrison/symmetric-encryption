@@ -160,7 +160,7 @@ module SymmetricEncryption
       # Decrypts it using the master key for this region.
       def read
         key_file = key_files.find { |i| i[:region] == region }
-        raise(SymmetricEncryption::ConfigError, "region: #{region} not available in the supplied key_files") unless key_file
+        raise(SymmetricEncryption::KeystoreError, "region: #{region} not available in the supplied key_files") unless key_file
 
         file_name = key_file[:file_name]
 
@@ -174,7 +174,9 @@ module SymmetricEncryption
           region    = key_file[:region]
           file_name = key_file[:file_name]
 
-          raise(ArgumentError, "region and file_name are mandatory for each key_file entry") unless region && file_name
+          unless region && file_name
+            raise(SymmetricEncryption::ConfigError, "region and file_name are mandatory for each key_file entry")
+          end
 
           encrypted_data_key = aws(region).encrypt(data_key)
           write_encoded_to_file(file_name, encrypted_data_key)

@@ -66,7 +66,7 @@ module SymmetricEncryption
           end
 
           it "raises when the file does not exist" do
-            error = assert_raises(SymmetricEncryption::ConfigError) { subject.read_file_and_decode("#{the_test_path}/missing.key") }
+            error = assert_raises(SymmetricEncryption::KeystoreError) { subject.read_file_and_decode("#{the_test_path}/missing.key") }
 
             assert_includes error.message, "could not be found"
           end
@@ -109,7 +109,7 @@ module SymmetricEncryption
 
         describe "#read_from_file" do
           it "raises a config error when the file is missing" do
-            error = assert_raises(SymmetricEncryption::ConfigError) { subject.read_from_file("#{the_test_path}/missing.key") }
+            error = assert_raises(SymmetricEncryption::KeystoreError) { subject.read_from_file("#{the_test_path}/missing.key") }
 
             assert_includes error.message, "not found or readable"
           end

@@ -52,7 +52,7 @@ module SymmetricEncryption
   # Inside a `with_cipher` block the ciphers supplied to it are used instead, and are searched
   # before the configured ones.
   #
-  # Raises SymmetricEncryption::CipherError when no cipher has the supplied version.
+  # Raises SymmetricEncryption::UnknownVersionError when no cipher has the supplied version.
   def self.cipher(version = nil)
     scoped  = scoped_ciphers if @cipher_scoping
     primary = scoped ? scoped.first : @cipher
@@ -66,7 +66,7 @@ module SymmetricEncryption
     return primary if version.nil? || (primary.version == version)
 
     cipher_for(version, scoped, primary) || raise(
-      SymmetricEncryption::CipherError,
+      SymmetricEncryption::UnknownVersionError,
       "Cipher with version:#{version.inspect} not found in any of the configured SymmetricEncryption ciphers. " \
       "Available versions: #{available_versions(scoped).inspect}."
     )
@@ -259,8 +259,10 @@ module SymmetricEncryption
   #  be supplied to determine which cipher to use to decrypt the data.
   #  see #cipher_selector=
   #
-  # Raises: OpenSSL::Cipher::CipherError when 'str' was not encrypted using
-  # the primary key and iv
+  # Raises SymmetricEncryption::DecryptionError when the value cannot be decrypted: it is not
+  # encrypted, it has been damaged or changed, or it was encrypted with another key under the same
+  # version. Raises SymmetricEncryption::UnknownVersionError when its header names a version that no
+  # configured cipher has.
   #
   # NOTE: #decrypt will _not_ attempt to use a secondary cipher if it fails
   #       to decrypt the current string. This is because in a very small
@@ -314,7 +316,7 @@ module SymmetricEncryption
     return if encrypted_and_encoded_string.nil? || (encrypted_and_encoded_string == "")
 
     # Decode before decrypting supplied string
-    decoded = cipher.encoder.decode(encrypted_and_encoded_string.to_s)
+    decoded = cipher.decode(encrypted_and_encoded_string.to_s)
     return if decoded.nil? || decoded.empty?
 
     h = Header.new
@@ -397,7 +399,7 @@ module SymmetricEncryption
   #          returned should not be relied upon
   def self.try_decrypt(str)
     decrypt(str)
-  rescue OpenSSL::Cipher::CipherError, SymmetricEncryption::CipherError
+  rescue SymmetricEncryption::DecryptionError, SymmetricEncryption::UnknownVersionError
     nil
   end
 
@@ -428,7 +430,7 @@ module SymmetricEncryption
   #     The string after being decoded using the global encoding
   #
   # NOTE: Do _not_ attempt to use a secondary cipher if the previous fails
-  #       to decrypt due to an OpenSSL::Cipher::CipherError exception.
+  #       to decrypt with a SymmetricEncryption::DecryptionError.
   #       This is because in a very small, yet significant number of cases it is
   #       possible to decrypt data using the incorrect key.
   #       Clearly the data returned is garbage, but it still successfully

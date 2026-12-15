@@ -121,8 +121,8 @@ encrypted = buffer.string
 ~~~
 
 Note that `buffer` is closed when the block completes, since `Writer` closes the stream it was
-given. `StringIO#string` is still readable afterwards. To keep the stream open, build the writer
-with `.new` instead of `.open` and call `close(false)`.
+given. `StringIO#string` is still readable afterwards. To keep the stream open, pass
+`close_stream: false` to `Writer.open` with a block, see [Who closes what](#who-closes-what).
 
 Decrypt from a stream:
 
@@ -141,12 +141,20 @@ SymmetricEncryption::Reader.read(StringIO.new(encrypted))
   failure part way through must not leave a file that reads as complete.
 * `close(false)` closes only the encryption layer and leaves the underlying stream open. `Writer`
   must be closed before the stream beneath it, since closing is what writes the final block.
-* **When the block raises**, `Writer.open` closes the file or stream without finishing the
-  encrypted stream, so that what was written before the exception cannot be read back as if it
-  were all of it. With an authenticated cipher, such as `aes-256-gcm`, a file that outgrew one
-  chunk then fails to read as truncated, and a smaller one is left empty. A `break` or `return` out
-  of the block finishes the stream as usual. To do the same with a writer from `Writer.new`, call
-  `abandon` on it instead of `close`.
+* **When the block raises, or its thread is killed**, `Writer.open` closes the file or stream
+  without finishing the encrypted stream, so that what was written before then cannot be read
+  back as if it were all of it. With an authenticated cipher, such as `aes-256-gcm`, a file that
+  outgrew one chunk then fails to read as truncated, and a smaller one is left empty. A `break` or
+  `return` out of the block finishes the stream as usual, and so does a block that only started
+  once its thread was being killed, from an `ensure` for example. `Thread.exit` from within the
+  block counts as a kill, since it ends the thread the same way: use `break` or `return` to finish
+  early. To do the same with a writer from `Writer.new`, call `abandon` on it instead of `close`.
+* **To keep a stream that you passed in open**, pass `close_stream: false` to `Writer.open` with a
+  block. The encrypted stream is still finished, or abandoned, as above, and the stream is left
+  for you to close. Leave finishing to `.open`: calling `close` on what the block is given closes
+  your stream too, as it would without `close_stream: false`. It raises `ArgumentError` for a file
+  name, since `.open` always closes a file it opened, and without a block.
+  `abandon(close_stream: false)` does the same for a writer from `Writer.new`.
 * **When `.open` fails before the block runs**, for example because the file was encrypted with a
   key that is not configured, it closes a file it opened from a file name, and leaves a stream that
   was passed in open, since that stream is still yours. `Writer.open` has emptied the file by then,
@@ -178,6 +186,23 @@ a `Tempfile` first and hand it a real `File`.
 chunk holding the offset, however far into the file that is. On any other stream it re-reads the
 file up to that point, and `IO::SEEK_END` reads the whole file to find out how long it is. See
 [Seeking](security.html#seeking).
+
+### Errors while reading
+
+A stream that cannot be decrypted raises `SymmetricEncryption::DecryptionError`. See
+[Exceptions](api.html#exceptions).
+
+Under an unauthenticated cipher such as `aes-256-cbc`, a damaged compressed stream can decrypt
+without error into data that then does not decompress. `Reader.read` and `Reader.decrypt` read the
+whole stream themselves, so they raise `DecryptionError` for it, under MRI and JRuby alike.
+`Reader.open` raises it as well when the stream does not decompress from the start, and when it
+checks the CRC as it closes the stream after the block. The reads in the block are the block's
+own, though, and so is a `close` when `Reader.open` is given no block. They raise whatever
+`Zlib::GzipReader` raises, which depends on the Ruby: a `Zlib::Error` under MRI, and under JRuby an
+`IOError` or `Errno::EPIPE` as well, from `eof?`, `gets` and `each_line` as much as from `read`.
+Use `Reader.read` or `Reader.decrypt` to have every one of them reported as a `DecryptionError`.
+Under `aes-256-gcm` a damaged stream fails its authentication before anything is decompressed, so
+it always raises `DecryptionError`.
 
 ### Encoding
 
@@ -314,8 +339,8 @@ end
 
 `Writer` and `Reader` encrypt and decrypt. They do not know about compression formats other than
 gzip, file formats, or where the file lives. The sister project
-[IOStreams](https://iostreams.reidmorrison.com/) does, and has direct support for Symmetric
-Encryption built in. Prefer it whenever encryption is one step among several.
+[IOStreams](https://iostreams.reidmorrison.com/) does, and reads and writes `.enc` files with this
+gem. Prefer it whenever encryption is one step among several.
 
 Add both gems to the `Gemfile`. IOStreams treats `symmetric-encryption` as a soft dependency and
 only loads it when a `.enc` file is read or written:
@@ -358,6 +383,82 @@ end
 IOStreams also handles PGP, Zip and BZip2, reads Excel spreadsheets, and reads and writes over
 SFTP and HTTP. See the [IOStreams tutorial](https://iostreams.reidmorrison.com/tutorial) and the
 [list of supported extensions](https://iostreams.reidmorrison.com/extensions).
+
+### Options of `.enc`
+
+Set them on the path with `option`. Writing takes the options of `Writer`, with the same defaults,
+and reading those of `Reader`:
+
+~~~ruby
+IOStreams.path("customers.csv.enc").option(:enc, compress: false, version: 6).write(csv)
+~~~
+
+| Option | Default | What it does |
+|---|---|---|
+| `compress` | `true` | Compresses the data before it is encrypted. Turn it off for data that is already compressed. |
+| `version` | the primary cipher | The version of the cipher that encrypts the data, or its random key. When reading, the version of the cipher that decrypts data without a header. |
+| `cipher_name` | the cipher of the version | The OpenSSL cipher that encrypts the data, with a random key and iv. |
+| `header` | `true` | Writes the header, which names the cipher's version and holds the random key and iv. Written whatever this says when one of them needs it. |
+| `random_key` | `true` | Encrypts with a key of its own, held in the header, encrypted by the cipher. |
+| `random_iv` | `true` | Encrypts with an iv of its own, held in the header. |
+| `chunk_size` | 64 KiB | The size of each chunk that an authenticated cipher, such as `aes-256-gcm`, encrypts and authenticates on its own. See [Choosing the chunk size](security.html#choosing-the-chunk-size). |
+| `buffer_size` | 16,384 | When reading, the number of bytes read from the file at a time. |
+
+A path shares one set of options between reading and writing, so that the same path can be
+written and then read back. Reading ignores the options that only apply to writing, such as
+`compress`, since the header records what they were, and writing ignores `buffer_size`. An option
+that neither takes raises `ArgumentError` as soon as it is set.
+
+### When a `.enc` file cannot be read
+
+The exception is this gem's own, so `rescue SymmetricEncryption::DecryptionError` still works.
+IOStreams also tags it with the kind of failure, so that it can be rescued the same way whatever
+format failed:
+
+* `IOStreams::Errors::MissingKey` when no cipher is configured, a `SymmetricEncryption::ConfigError`,
+  or none has the version that the header names, or that `version` names for data without a
+  header, a `SymmetricEncryption::UnknownVersionError`.
+* `IOStreams::Errors::Corrupt` when the data cannot be decrypted, a
+  `SymmetricEncryption::DecryptionError`: it is not encrypted, or it was damaged, cut short or
+  changed, or encrypted with another key under the same version. Also for compressed data that
+  cannot be decompressed, a `Zlib::Error`, which is how damage shows under a cipher that is not
+  authenticated, such as `aes-256-cbc`. Also for an empty file, an
+  `IOStreams::Errors::StreamFailure`, whatever the ciphers, since the writer never leaves one unless
+  writing failed part way through, see [Who closes what](#who-closes-what).
+
+~~~ruby
+begin
+  IOStreams.path("customers.csv.enc").each(:hash) { |record| import(record) }
+rescue IOStreams::Errors::MissingKey
+  # Configure the key that encrypted it.
+rescue IOStreams::Errors::Corrupt
+  # Ask for the file again.
+end
+~~~
+
+An exception raised by the block itself is never tagged, even one from this gem, such as a
+`SymmetricEncryption::DecryptionError` from decrypting a value within the file.
+
+### Which version of IOStreams
+
+IOStreams v3.1 and later read and write `.enc` through `SymmetricEncryption::IOStreams::Format`,
+which this gem provides, so the options and failures above are this gem's own. Neither gem depends
+on the other: this gem only loads IOStreams when IOStreams asks for the format.
+
+IOStreams v3.0 has a copy of its own, which takes no `chunk_size`, and reports a file that v5
+cannot decrypt as `MissingKey`, see
+[Upgrading](upgrading.html#exceptions-have-classes-of-their-own). To read and write `.enc` with this
+gem's format under IOStreams v3.0, register it once both gems are loaded:
+
+~~~ruby
+IOStreams.register_extension(:enc, SymmetricEncryption::IOStreams::Format)
+~~~
+
+IOStreams v3.0 hands a writer block the stream that the format yields as it is, where v3.1 wraps
+it. With `compress: false` that stream only takes `write` with one argument, and `<<`, so write
+lines with `writer(:line)` in place of calling `puts` on it.
+
+`SymmetricEncryption::IOStreams` needs IOStreams v3.0 or later, which needs Ruby 3.3 or later.
 
 Use `Writer` and `Reader` from this gem directly when encryption is all that is needed, when the
 encrypted data has no file name to infer a pipeline from, or when adding another dependency is not

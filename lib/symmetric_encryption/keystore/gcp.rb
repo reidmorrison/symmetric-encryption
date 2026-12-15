@@ -112,14 +112,18 @@ module SymmetricEncryption
 
       def project_id
         @project_id ||= ENV.fetch("GOOGLE_CLOUD_PROJECT", nil)
-        raise "GOOGLE_CLOUD_PROJECT must be set" if @project_id.nil?
+        if @project_id.nil?
+          raise(SymmetricEncryption::KeystoreError, "The Google Cloud KMS keystore needs GOOGLE_CLOUD_PROJECT to be set.")
+        end
 
         @project_id
       end
 
       def credentials
         @credentials ||= ENV.fetch("GOOGLE_CLOUD_KEYFILE", nil)
-        raise "GOOGLE_CLOUD_KEYFILE must be set" if @credentials.nil?
+        if @credentials.nil?
+          raise(SymmetricEncryption::KeystoreError, "The Google Cloud KMS keystore needs GOOGLE_CLOUD_KEYFILE to be set.")
+        end
 
         @credentials
       end

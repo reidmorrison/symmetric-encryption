@@ -4,7 +4,7 @@ source "https://rubygems.org"
 
 gem "activerecord", "~> 8.1.0"
 gem "activerecord-jdbcsqlite3-adapter", "~> 80.0.pre1", platform: :jruby
-gem "google-cloud-kms"
+gem "google-cloud-kms", platform: :ruby
 gem "jdbc-sqlite3", platform: :jruby
 gem "mongoid", "~> 9.1.0"
 gem "json"
@@ -21,5 +21,6 @@ gem "simplecov", require: false
 gem "solargraph", require: false, platform: :ruby
 gem "highline"
 gem "aws-sdk-kms"
+gem "iostreams", ">= 3.0"
 
 gemspec path: "../"

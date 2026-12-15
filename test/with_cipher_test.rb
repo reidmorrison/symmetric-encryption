@@ -89,7 +89,7 @@ class WithCipherTest < Minitest::Test
       it "cannot decrypt what was encrypted inside the block" do
         value = encrypted_in_scope
 
-        assert_raises SymmetricEncryption::CipherError do
+        assert_raises SymmetricEncryption::UnknownVersionError do
           SymmetricEncryption.decrypt(value)
         end
       end
@@ -112,7 +112,7 @@ class WithCipherTest < Minitest::Test
       it "does not decrypt another cipher's data" do
         value = encrypted_in_scope
 
-        assert_raises(OpenSSL::Cipher::CipherError, SymmetricEncryption::CipherError) do
+        assert_raises(SymmetricEncryption::DecryptionError) do
           SymmetricEncryption.with_cipher(another_cipher) { SymmetricEncryption.decrypt(value) }
         end
       end

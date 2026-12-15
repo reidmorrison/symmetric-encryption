@@ -74,7 +74,7 @@ module SymmetricEncryption
       # Returns the AWS KMS key spec that matches the supplied OpenSSL cipher name
       def key_spec(cipher_name)
         key_spec = AWS_KEY_SPEC_MAP[cipher_name]
-        raise("OpenSSL Cipher: #{cipher_name} has not yet been mapped to an AWS key spec.") unless key_spec
+        raise(ArgumentError, "OpenSSL Cipher: #{cipher_name} has not yet been mapped to an AWS key spec.") unless key_spec
 
         key_spec
       end

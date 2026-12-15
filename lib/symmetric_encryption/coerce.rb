@@ -39,6 +39,8 @@ module SymmetricEncryption
     # * If the type is :string, then the value is returned as is, and the coercible gem is not
     #   used at all.
     # * :json and :yaml are deserialized rather than coerced.
+    #
+    # Raises SymmetricEncryption::CoercionError when the value cannot be converted to the type.
     def self.coerce_from_string(value, type)
       return value if value.nil? || (value == "")
 
@@ -52,20 +54,22 @@ module SymmetricEncryption
       else
         coerce(value, type, String)
       end
-    rescue Coercible::UnsupportedCoercion, JSON::ParserError => e
-      # Both quote the value they could not convert, which here is the decrypted data, and an
-      # error message ends up in logs and error trackers. Raised again without it, and without the
-      # original as its cause, which would carry the same message.
+    rescue Coercible::UnsupportedCoercion, JSON::ParserError, Psych::Exception, ArgumentError, RangeError => e
+      # Coercible, JSON and the ArgumentError of a YAML scalar tagged with a type it does not hold,
+      # such as `!!float`, quote the value they could not convert, which here is the decrypted
+      # data, and an error message ends up in logs and error trackers. Raised without it, and
+      # without the original as its cause, which would carry the same message. The other YAML
+      # errors are treated the same way, since JRuby's quote a character of the data, and so is
+      # the FloatDomainError, a RangeError, that Coercible lets through for an infinite :integer.
       #
-      # The YAML errors do not quote the data. Psych::DisallowedClass names the class in a YAML
-      # tag, which `to_yaml` writes from the application's own classes rather than from the data.
-      raise(
-        e.class,
-        "The decrypted value could not be converted to #{type.inspect}. It is left out of this message, since it " \
-        "was encrypted.",
-        e.backtrace,
-        cause: nil
+      # Built before it is raised, since JRuby 10.0 refuses `raise` given a backtrace as well as
+      # `cause:`, with an ArgumentError whose cause is the original error, message and all.
+      error = CoercionError.new(
+        "The decrypted value could not be converted to #{type.inspect} (#{e.class}). It is left out of this " \
+        "message, since it was encrypted."
       )
+      error.set_backtrace(e.backtrace)
+      raise(error, cause: nil)
     end
 
     # Coerce the value into the string that is then encrypted.

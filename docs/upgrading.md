@@ -192,11 +192,73 @@ files, before deploying there.
   owner and group are allowed to be, as described in
   [Key file permissions and ownership](configuration.html#key-file-permissions-and-ownership).
 
+### Exceptions have classes of their own
+
+Every exception that Symmetric Encryption raises itself is now a `SymmetricEncryption::Error`, and
+its class says what went wrong, rather than which library noticed it. See
+[Exceptions](api.html#exceptions).
+
+| v4 | v5 |
+|---|---|
+| `OpenSSL::Cipher::CipherError`, for a value or file that cannot be decrypted | `SymmetricEncryption::DecryptionError`, with OpenSSL's error as its `cause` |
+| `Zlib::DataError` and the other `Zlib::Error`s, for a compressed value that cannot be decompressed | `SymmetricEncryption::DecryptionError`, with Zlib's error as its `cause` |
+| `SymmetricEncryption::CipherError`, for a version that no configured cipher has | `SymmetricEncryption::UnknownVersionError`, a `SymmetricEncryption::ConfigError` |
+| `ArgumentError`, for a header holding an iv or a key of the wrong length | `SymmetricEncryption::DecryptionError` |
+| `ArgumentError`, for a value that is not base64 under `encoding: base64urlsafe` | `SymmetricEncryption::DecryptionError`, so that `try_decrypt` returns `nil` for it |
+| `OpenSSL::Cipher::CipherError`, for a key encrypting key that cannot decrypt its key when the configuration is loaded | `SymmetricEncryption::KeystoreError`, a `SymmetricEncryption::ConfigError`, naming the version |
+| `RuntimeError`, for a `key_env_var` that is not set, or a Google Cloud KMS keystore without `GOOGLE_CLOUD_PROJECT` or `GOOGLE_CLOUD_KEYFILE` | `SymmetricEncryption::KeystoreError` |
+| The AWS or Google Cloud SDK's own errors, for a KMS that refused or could not be reached when the configuration is loaded | `SymmetricEncryption::KeystoreError`, with the SDK's error as its `cause` |
+| `SymmetricEncryption::ConfigError`, for a key file that is missing or does not have the permissions, owner or group it should | `SymmetricEncryption::KeystoreError`, which is still a `ConfigError` |
+| `ArgumentError`, for a cipher that does not say where its key is, names a `keystore:` that does not exist, or leaves out a setting that its keystore needs | `SymmetricEncryption::ConfigError` |
+| `Psych::SyntaxError`, or whatever the ERB raised, for a configuration file that cannot be read | `SymmetricEncryption::ConfigError` naming the file, with the original as its `cause` |
+| `NoMethodError`, for a configuration file that is empty | `SymmetricEncryption::ConfigError` naming the file |
+| `Coercible::UnsupportedCoercion`, `JSON::ParserError`, a `Psych::Exception`, `ArgumentError` or `FloatDomainError`, for a decrypted value that cannot be converted to the `type:` asked for | `SymmetricEncryption::CoercionError`, naming the original's class but not keeping it, since its message quotes the value |
+| `OpenSSL::Cipher::CipherError` or `RuntimeError`, for a `cipher_name` that OpenSSL does not support, given to `Cipher.new` or `Key.new`, or held by a cipher in the configuration file | `ArgumentError` |
+
+**A `rescue OpenSSL::Cipher::CipherError` no longer rescues data that cannot be decrypted.** The error
+propagates instead. Rescue `SymmetricEncryption::DecryptionError` in its place, along with
+`SymmetricEncryption::UnknownVersionError` to handle a value whose key is not configured as well.
+Code that has to run under both v4 and v5 can rescue
+`OpenSSL::Cipher::CipherError, SymmetricEncryption::Error`, since `SymmetricEncryption::Error`
+exists in v4 too.
+
+A compressed file that cannot be decompressed raises `SymmetricEncryption::DecryptionError` from
+`Reader.read` and `Reader.decrypt`, and from `Reader.open` as it opens and closes the file, where v4
+raised the `Zlib::Error`. Under `aes-256-cbc` a read inside the block of `Reader.open` can still
+raise `Zlib::GzipReader`'s own errors: see [Errors while reading](files.html#errors-while-reading).
+
+`SymmetricEncryption::CipherError` is now the deprecated name of `SymmetricEncryption::Error`, so a
+`rescue SymmetricEncryption::CipherError` still rescues everything it did, and more: a
+`SymmetricEncryption::ConfigError` as well, which it did not rescue in v4. A loop that rescues it to
+skip the values it cannot decrypt now also skips every value when nothing has been configured, or
+when a key is missing. Rescue `SymmetricEncryption::DecryptionError` there instead. Referring to
+`CipherError` warns when Ruby's deprecation warnings are on, such as under `ruby -W:deprecated`. It
+will be removed in v6.
+
+A mistake in the arguments a method is called with raises `ArgumentError`, where some raised
+`SymmetricEncryption::CipherError`: a `chunk_size` that a header cannot record, given to `Writer`,
+`ReEncryptFiles` or `--chunk-size`. So does a `cipher_name` that OpenSSL does not support, given
+to `Cipher.new` or `Key.new`, or held by a cipher in the configuration file, which raised OpenSSL's
+own error.
+
+IOStreams 3.0 tells why it could not read a `.enc` file by rescuing
+`SymmetricEncryption::CipherError` first, which it reports as `IOStreams::Errors::MissingKey`. Under
+v5 that rescues every `SymmetricEncryption::DecryptionError` too, so a damaged `.enc` file is
+reported as `MissingKey` rather than `IOStreams::Errors::Corrupt`. IOStreams 3.1 reads and writes
+`.enc` through this gem's own format, which reports each failure as what it is. Under IOStreams
+3.0, register that format in place of its copy, once both gems are loaded:
+
+~~~ruby
+IOStreams.register_extension(:enc, SymmetricEncryption::IOStreams::Format)
+~~~
+
+See [Streaming with IOStreams](files.html#which-version-of-iostreams).
+
 ### `SymmetricEncryption.cipher(version)` raises for an unknown version
 
 It returned `nil` when no cipher had the version asked for, and now raises
-`SymmetricEncryption::CipherError` naming the versions that are available. Code that tested the
-result for `nil` has to rescue the exception instead.
+`SymmetricEncryption::UnknownVersionError` naming the versions that are available. Code that tested
+the result for `nil` has to rescue the exception instead.
 `SymmetricEncryption::Utils::ReEncryptFiles.new` raises the same exception for an unknown
 `version:`, where it raised `ArgumentError`.
 
@@ -233,8 +295,10 @@ closed. Under an authenticated cipher such as `aes-256-gcm`, reading a chunked s
 raises, and data that fitted in one chunk leaves an empty file. Under `aes-256-cbc` the stream is
 left without its final block, so reading it back either fails or returns less than was written,
 possibly nothing, since data still held by compression is never written. Code that rescued the
-exception and went on to use the partial file has to write the file again. A `break` or `return`
-out of the block still finishes the stream. See
+exception and went on to use the partial file has to write the file again. Killing the thread while
+the block runs, or `Thread.exit` from within it, neither of which raises anything in the block,
+now abandons the stream in the same way. A `break` or `return` out of the block still finishes the
+stream. See
 [Who closes what](files.html#who-closes-what).
 
 `Writer#write` raises `IOError` once the writer is closed, as `IO#write` does. It used to accept the

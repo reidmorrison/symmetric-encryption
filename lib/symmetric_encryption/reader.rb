@@ -80,8 +80,9 @@ module SymmetricEncryption
       end
 
       begin
-        file = new(opened || file_name_or_stream, buffer_size: buffer_size, **args)
-        file = Zlib::GzipReader.new(file) if !file.eof? && file.compressed?
+        reader = new(opened || file_name_or_stream, buffer_size: buffer_size, **args)
+        # Reads the gzip header, which is where a damaged compressed stream is usually noticed.
+        file   = !reader.eof? && reader.compressed? ? DecryptionError.translate { Zlib::GzipReader.new(reader) } : reader
       rescue Exception # rubocop:disable Lint/RescueException
         # Whatever was raised, the reader was never handed out, so nothing else is left to close the file.
         opened&.close
@@ -92,7 +93,13 @@ module SymmetricEncryption
       begin
         block.call(file)
       ensure
-        file.close unless file.closed?
+        begin
+          # Under MRI, closing a compressed stream whose reads used up its data, without going past
+          # the end, checks its CRC, and raises before closing the reader, which is closed here.
+          DecryptionError.translate { file.close } unless file.closed?
+        ensure
+          reader.close
+        end
       end
     end
 
@@ -100,8 +107,12 @@ module SymmetricEncryption
     #
     # Notes:
     # * Do not use this method for reading large files.
+    #
+    # Raises SymmetricEncryption::DecryptionError for a compressed stream that cannot be
+    # decompressed, as for one that cannot be decrypted. `.open` raises it only from opening and
+    # closing the stream, since the reads in between are the caller's.
     def self.read(file_name_or_stream, **args)
-      Reader.open(file_name_or_stream, **args, &:read)
+      Reader.open(file_name_or_stream, **args) { |file| DecryptionError.translate { file.read } }
     end
 
     # Decrypt an entire file.
@@ -117,9 +128,30 @@ module SymmetricEncryption
     #
     # Notes:
     # * The file contents are streamed so that the entire file is _not_ loaded into memory.
+    #
+    # Raises SymmetricEncryption::DecryptionError for a compressed stream that cannot be
+    # decompressed, as for one that cannot be decrypted.
     def self.decrypt(source:, target:, **args)
-      Reader.open(source, **args) { |input_file| IO.copy_stream(input_file, target) }
+      Reader.open(source, **args) { |input_file| IO.copy_stream(CopySource.new(input_file), target) }
     end
+
+    # The decrypted stream as `.decrypt` hands it to IO.copy_stream, raising
+    # SymmetricEncryption::DecryptionError in place of the Zlib::Error of a compressed stream that
+    # cannot be decompressed.
+    class CopySource
+      def initialize(file)
+        @file = file
+      end
+
+      # IO.copy_stream reads into `outbuf`, which JRuby's Zlib::GzipReader#read does not accept.
+      def read(length = nil, outbuf = nil)
+        data = DecryptionError.translate { @file.read(length) }
+        return data if data.nil? || outbuf.nil?
+
+        outbuf.replace(data)
+      end
+    end
+    private_constant :CopySource
 
     # Returns [true|false] whether the file or stream contains any data
     # excluding the header should it have one
@@ -211,8 +243,11 @@ module SymmetricEncryption
 
     # Flush the read stream
     #  Needed by XLS gem
+    #
+    # Returns [SymmetricEncryption::Reader] self, as IO#flush returns the IO, never the stream beneath
+    # it, which would read the encrypted data, and move it on without this reader knowing.
     def flush
-      @ios.flush
+      tap { @ios.flush }
     end
 
     # Returns [Integer] the size of the underlying encrypted stream, header included.
@@ -424,7 +459,7 @@ module SymmetricEncryption
         cipher          = header.cipher
         # The cipher that the version selects decides whether a cipher named in the header may be
         # used, so that a rewritten header cannot switch off the auth tag check.
-        cipher_name     = cipher.permitted_cipher_name(header.cipher_name)
+        cipher_name     = cipher.data_cipher_name(header)
         key             = header.key
         iv              = header.iv
       else
@@ -435,24 +470,25 @@ module SymmetricEncryption
       end
 
       @stream_cipher = ::OpenSSL::Cipher.new(cipher_name)
-      return read_authenticated_header(header, cipher, cipher_name, key, buf) if @stream_cipher.authenticated?
+      # Everything handed to OpenSSL from here on came from the stream, including the key and the
+      # iv when its header holds them.
+      SymmetricEncryption::DecryptionError.translate do
+        next read_authenticated_header(header, cipher, cipher_name, key, buf) if @stream_cipher.authenticated?
 
-      @stream_cipher.decrypt
-      @stream_cipher.key = key || cipher.send(:key)
-      @stream_cipher.iv  = iv || cipher.iv
-
-      decrypt(buf)
+        @stream_cipher.decrypt
+        @stream_cipher.key = key || cipher.send(:key)
+        @stream_cipher.iv  = iv || cipher.iv
+        decrypt(buf)
+      end
     end
 
     # Prepares to read a stream that was encrypted with an authenticated cipher, in whichever of
     # the two forms `Writer` chose for it. See `Writer#initialize_authenticated`.
     def read_authenticated_header(header, cipher, cipher_name, key, buf)
       unless header.authenticated? || header.chunked?
-        raise(
-          SymmetricEncryption::CipherError,
-          "Cipher #{cipher_name.inspect} is an authenticated cipher, but the stream has no auth tag. A stream " \
-          "encrypted with an unauthenticated cipher has to be read with the cipher that encrypted it."
-        )
+        raise(DecryptionError, "Cipher #{cipher_name.inspect} is an authenticated cipher, but the stream has no auth " \
+                               "tag. It is empty, not encrypted or changed, or an unauthenticated cipher wrote it " \
+                               "without a header, and `version:` has to name it.")
       end
 
       return read_single_authenticated(header, cipher_name, key, cipher, buf) unless header.chunked?
@@ -474,18 +510,14 @@ module SymmetricEncryption
     # chunking it. The whole stream has to be held before any of it can be verified, which is
     # exactly why anything larger is chunked, so the size is capped.
     def read_single_authenticated(header, cipher_name, key, cipher, buf)
-      encrypted = "".b
-      encrypted << buf if buf
+      encrypted = "".b << buf.to_s
       limit = 2**Header::MAX_CHUNK_SIZE_EXPONENT
       encrypted << @ios.read(@buffer_size, @output_buffer ||= "".b).to_s while encrypted.bytesize <= limit && !@ios.eof?
 
       if encrypted.bytesize > limit
-        raise(
-          SymmetricEncryption::CipherError,
-          "This stream holds its auth tag in its header, so all of it has to be read before any of it can be " \
-          "verified, and it is larger than the #{limit} byte limit for that. A stream this size is written as a " \
-          "chunked stream, which is verified as it is read."
-        )
+        raise(DecryptionError, "This stream holds its auth tag in its header, so all of it has to be read before any " \
+                               "of it can be verified, and it is larger than the #{limit} byte limit for that. A " \
+                               "stream this size is written as a chunked stream, which is verified as it is read.")
       end
 
       openssl_cipher = ::OpenSSL::Cipher.new(cipher_name)
@@ -511,7 +543,7 @@ module SymmetricEncryption
       end
 
       buf = @ios.read(length || @buffer_size, @output_buffer ||= "".b)
-      decrypt(buf)
+      SymmetricEncryption::DecryptionError.translate { decrypt(buf) }
     end
 
     # Decrypts the given chunk of data and returns the result

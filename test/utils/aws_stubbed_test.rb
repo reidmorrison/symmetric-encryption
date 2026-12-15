@@ -42,7 +42,7 @@ module SymmetricEncryption
           end
 
           it "raises for an unmapped cipher" do
-            error = assert_raises(RuntimeError) { aws.key_spec("aes-192-cbc") }
+            error = assert_raises(ArgumentError) { aws.key_spec("aes-192-cbc") }
 
             assert_includes error.message, "has not yet been mapped to an AWS key spec"
           end

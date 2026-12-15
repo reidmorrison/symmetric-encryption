@@ -18,7 +18,7 @@ module SymmetricEncryption
       def read_file_and_decode(file_name)
         raise(SymmetricEncryption::ConfigError, "file_name is mandatory for each key_file entry") unless file_name
 
-        raise(SymmetricEncryption::ConfigError, "File #{file_name} could not be found") unless ::File.exist?(file_name)
+        raise(SymmetricEncryption::KeystoreError, "File #{file_name} could not be found") unless ::File.exist?(file_name)
 
         decode64(read_key_file(file_name))
       end
@@ -55,7 +55,7 @@ module SymmetricEncryption
       def read_from_file(file_name)
         ::File.binread(file_name)
       rescue Errno::ENOENT
-        raise(SymmetricEncryption::ConfigError, "Symmetric Encryption key file: '#{file_name}' not found or readable")
+        raise(SymmetricEncryption::KeystoreError, "Symmetric Encryption key file: '#{file_name}' not found or readable")
       end
     end
   end

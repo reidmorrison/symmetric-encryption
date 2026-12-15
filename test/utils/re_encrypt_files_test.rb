@@ -41,7 +41,7 @@ module SymmetricEncryption
           end
 
           it "raises when the chunk size cannot be used, before any file is touched" do
-            error = assert_raises(SymmetricEncryption::CipherError) do
+            error = assert_raises(ArgumentError) do
               SymmetricEncryption::Utils::ReEncryptFiles.new(chunk_size: 1000)
             end
 
@@ -49,7 +49,7 @@ module SymmetricEncryption
           end
 
           it "raises when the version is unknown" do
-            error = assert_raises(SymmetricEncryption::CipherError) do
+            error = assert_raises(SymmetricEncryption::UnknownVersionError) do
               SymmetricEncryption::Utils::ReEncryptFiles.new(version: 99)
             end
 

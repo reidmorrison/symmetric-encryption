@@ -141,13 +141,13 @@ module SymmetricEncryption
         it "raises an exception when the file can be read/written by others" do
           keystore.write("TEST")
           FileUtils.chmod 0o666, Dir.glob("#{the_test_path}/*")
-          assert_raises(SymmetricEncryption::ConfigError) { keystore.read }
+          assert_raises(SymmetricEncryption::KeystoreError) { keystore.read }
         end
 
         it "names the permissions it found and the ones it expected" do
           keystore.write("TEST")
           FileUtils.chmod 0o666, Dir.glob("#{the_test_path}/*")
-          error = assert_raises(SymmetricEncryption::ConfigError) { keystore.read }
+          error = assert_raises(SymmetricEncryption::KeystoreError) { keystore.read }
 
           assert_includes error.message, "has the wrong permissions: 0666. Expected 0600 or 0400."
         end
@@ -192,7 +192,7 @@ module SymmetricEncryption
         it "raises an exception when the file does not have the supplied permissions" do
           keystore.write("TEST")
           FileUtils.chmod 0o600, Dir.glob("#{the_test_path}/*")
-          error = assert_raises(SymmetricEncryption::ConfigError) { keystore.read }
+          error = assert_raises(SymmetricEncryption::KeystoreError) { keystore.read }
 
           assert_includes error.message, "has the wrong permissions: 0600. Expected 0644."
         end
@@ -230,7 +230,7 @@ module SymmetricEncryption
           it "rejects a permission that is not in the list" do
             keystore.write("TEST")
             FileUtils.chmod 0o400, Dir.glob("#{the_test_path}/*")
-            error = assert_raises(SymmetricEncryption::ConfigError) { keystore.read }
+            error = assert_raises(SymmetricEncryption::KeystoreError) { keystore.read }
 
             assert_includes error.message, "Expected 0644 or 0600."
           end
@@ -301,7 +301,7 @@ module SymmetricEncryption
 
           it "raises an exception naming the owner it found" do
             keystore.write("TEST")
-            error = assert_raises(SymmetricEncryption::ConfigError) { keystore.read }
+            error = assert_raises(SymmetricEncryption::KeystoreError) { keystore.read }
 
             assert_includes error.message, "has the wrong owner:"
             assert_includes error.message, "(#{Process.uid})"
@@ -365,7 +365,7 @@ module SymmetricEncryption
         end
 
         it "raises an exception when it belongs to another group" do
-          error = assert_raises(SymmetricEncryption::ConfigError) { keystore_with(group: the_group + 1).read }
+          error = assert_raises(SymmetricEncryption::KeystoreError) { keystore_with(group: the_group + 1).read }
 
           assert_includes error.message, "has the wrong group:"
           assert_includes error.message, "(#{the_group})"
@@ -441,7 +441,7 @@ module SymmetricEncryption
           key_config.delete(:version)
           FileUtils.chmod 0o600, key_config[:key_filename]
 
-          assert_raises(SymmetricEncryption::ConfigError) { SymmetricEncryption::Keystore.read_key(**key_config) }
+          assert_raises(SymmetricEncryption::KeystoreError) { SymmetricEncryption::Keystore.read_key(**key_config) }
         end
       end
     end

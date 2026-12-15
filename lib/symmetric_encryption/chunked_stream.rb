@@ -97,14 +97,16 @@ module SymmetricEncryption
     def encrypt(number, data, last:)
       openssl_cipher = cipher_for(number, last: last, direction: :encrypt)
 
-      encrypted = openssl_cipher.update(data)
+      # JRuby's OpenSSL refuses to be given nothing to encrypt, unlike MRI's. `final` still produces
+      # the auth tag.
+      encrypted = data.empty? ? "".b : openssl_cipher.update(data)
       encrypted << openssl_cipher.final
       encrypted << openssl_cipher.auth_tag(Header::AUTH_TAG_SIZE)
     end
 
     # Returns [String] the decrypted chunk.
     #
-    # Raises OpenSSL::Cipher::CipherError when the chunk has been changed, moved to another
+    # Raises SymmetricEncryption::DecryptionError when the chunk has been changed, moved to another
     # position in the stream, moved to another stream, or when the stream has been truncated so
     # that a chunk that was not the last one now is.
     #
@@ -115,7 +117,7 @@ module SymmetricEncryption
     def decrypt(number, frame, last:)
       if frame.bytesize < Header::AUTH_TAG_SIZE
         raise(
-          SymmetricEncryption::CipherError,
+          SymmetricEncryption::DecryptionError,
           "Chunk #{number} is #{frame.bytesize} bytes, too short to hold its #{Header::AUTH_TAG_SIZE} byte auth tag. " \
           "The stream has been truncated."
         )
@@ -125,8 +127,12 @@ module SymmetricEncryption
       openssl_cipher = cipher_for(number, last: last, direction: :decrypt)
       openssl_cipher.auth_tag = frame.byteslice(frame.bytesize - Header::AUTH_TAG_SIZE, Header::AUTH_TAG_SIZE)
 
-      decrypted = openssl_cipher.update(data)
-      decrypted << openssl_cipher.final
+      SymmetricEncryption::DecryptionError.translate do
+        # A frame cut down to its auth tag leaves nothing to decrypt, which JRuby's OpenSSL refuses
+        # to be given. `final` then fails the auth tag check, as it does on MRI.
+        decrypted = data.empty? ? "".b : openssl_cipher.update(data)
+        decrypted << openssl_cipher.final
+      end
     end
 
     # Returns [String] a description of this stream that leaves out the key every chunk is
@@ -172,7 +178,7 @@ module SymmetricEncryption
       # Whether a chunk is the last one is part of what it is authenticated against, so this
       # always reads one byte further than the chunk it is about to decrypt.
       #
-      # Raises SymmetricEncryption::CipherError when the data runs out before the chunk that was
+      # Raises SymmetricEncryption::DecryptionError when the data runs out before the chunk that was
       # encrypted as the last one has been verified, such as a stream cut down to its header.
       def next_chunk
         frame_size = @stream.frame_size
@@ -275,7 +281,7 @@ module SymmetricEncryption
       #
       # Leaves the stream where it was.
       def last_chunk(count)
-        raise(SymmetricEncryption::CipherError, "The chunked stream holds no chunks. It has been truncated.") if count.zero?
+        raise(SymmetricEncryption::DecryptionError, "The chunked stream holds no chunks. It has been truncated.") if count.zero?
 
         position = @ios.pos
         @ios.seek(@stream.header_size + ((count - 1) * @stream.frame_size))
@@ -289,7 +295,7 @@ module SymmetricEncryption
         return if @last_verified
 
         raise(
-          SymmetricEncryption::CipherError,
+          SymmetricEncryption::DecryptionError,
           "The chunked stream ends before its last chunk. It has been truncated."
         )
       end
@@ -303,10 +309,14 @@ module SymmetricEncryption
     #
     # A new cipher for every chunk, so that a stream can be read or written by more than one
     # thread, and so that seeking to a chunk needs no state from the chunks before it.
+    #
+    # Raises IOError when writing past the most chunks a stream can hold, as writing past the
+    # largest file a file system can hold does, and SymmetricEncryption::DecryptionError when
+    # reading a stream that claims to hold more.
     def cipher_for(number, last:, direction:)
       if number >= MAX_CHUNKS
         raise(
-          SymmetricEncryption::CipherError,
+          direction == :encrypt ? IOError : SymmetricEncryption::DecryptionError,
           "A chunked stream holds at most #{MAX_CHUNKS} chunks of #{chunk_size} bytes"
         )
       end

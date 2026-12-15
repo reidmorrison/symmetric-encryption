@@ -50,7 +50,7 @@ module SymmetricEncryption
         permissions.first
       end
 
-      # Raises [SymmetricEncryption::ConfigError] when the key file is not what the configuration
+      # Raises [SymmetricEncryption::KeystoreError] when the key file is not what the configuration
       # says it should be. The file has to exist, `File.stat` raises otherwise.
       # Returns true so that callers cannot mistake it for the contents of the file.
       def verify!(file_name) # rubocop:disable Naming/PredicateMethod
@@ -68,7 +68,7 @@ module SymmetricEncryption
         mode = stat.mode & 0o7777
         return if permissions.include?(mode)
 
-        raise(SymmetricEncryption::ConfigError,
+        raise(SymmetricEncryption::KeystoreError,
               "Symmetric Encryption key file '#{file_name}' has the wrong " \
               "permissions: #{format_permission(mode)}. Expected #{expected_permissions}.")
       end
@@ -78,7 +78,7 @@ module SymmetricEncryption
       def verify_owner!(file_name, stat)
         return if owners.nil? ? stat.owned? : owners.include?(stat.uid)
 
-        raise(SymmetricEncryption::ConfigError,
+        raise(SymmetricEncryption::KeystoreError,
               "Symmetric Encryption key file '#{file_name}' has the wrong " \
               "owner: #{format_owner(stat.uid)}. Expected #{expected_owners}.")
       end
@@ -87,7 +87,7 @@ module SymmetricEncryption
       def verify_group!(file_name, stat)
         return if groups.nil? || groups.include?(stat.gid)
 
-        raise(SymmetricEncryption::ConfigError,
+        raise(SymmetricEncryption::KeystoreError,
               "Symmetric Encryption key file '#{file_name}' has the wrong " \
               "group: #{format_group(stat.gid)}. Expected #{expected_groups}.")
       end

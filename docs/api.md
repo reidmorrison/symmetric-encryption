@@ -80,12 +80,15 @@ it is an empty string.
 | `version` | Which cipher to decrypt with, for a value that has **no header**. Ignored when the value has one, since the header names its own version. |
 | `type` | The type the value was encrypted as. Must match what was supplied to `encrypt`. Default: `:string` |
 
-Raises `OpenSSL::Cipher::CipherError` when the value cannot be decrypted, which under an
-authenticated cipher includes a value whose auth tag does not match. Raises
-`SymmetricEncryption::CipherError` when the header cannot be used: it is damaged, it names a
-version that no configured cipher has, or it disagrees with the cipher about authentication, such
-as a value with no header or no auth tag under `aes-256-gcm`, or one with an auth tag under
-`aes-256-cbc`. Rescue both to handle any value that cannot be decrypted, as `try_decrypt` does.
+Raises `SymmetricEncryption::DecryptionError` when the value cannot be decrypted: it is not
+encrypted, it has been damaged or changed, or it was encrypted with another key under the same
+version. Under an authenticated cipher that includes a value whose auth tag does not match, and one
+whose header disagrees with the cipher about authentication, such as a value with no header or no
+auth tag under `aes-256-gcm`, or one with an auth tag under `aes-256-cbc`. Raises
+`SymmetricEncryption::UnknownVersionError` when its header names a version that no configured
+cipher has, which is a problem with the configuration rather than with the value. Raises
+`SymmetricEncryption::CoercionError` when the decrypted value cannot be converted to `type`. See
+[Exceptions](#exceptions).
 
 **Decryption never falls back to another cipher when one fails.** Decrypting with the wrong key can
 quietly succeed and return meaningless data, so a failure is reported rather than guessed at.
@@ -96,7 +99,8 @@ quietly succeed and return meaningless data, so a failure is reported rather tha
 SymmetricEncryption.try_decrypt(str)
 ~~~
 
-As `decrypt`, but returns `nil` instead of raising when the value cannot be decrypted.
+As `decrypt`, but returns `nil` instead of raising `SymmetricEncryption::DecryptionError` or
+`SymmetricEncryption::UnknownVersionError`. It still raises when no cipher has been configured at all.
 
 Intended for configuration files that hold passwords for several environments, where the current
 environment holds the key for only one of them:
@@ -168,8 +172,8 @@ SymmetricEncryption.cipher?           # Whether a primary cipher has been set
 SymmetricEncryption.secondary_ciphers # Ciphers that are only ever decrypted with
 ~~~
 
-`cipher(version)` raises `SymmetricEncryption::CipherError` when no configured cipher has that
-version, naming the versions that are available.
+`cipher(version)` raises `SymmetricEncryption::UnknownVersionError` when no configured cipher has
+that version, naming the versions that are available.
 
 ## SymmetricEncryption.load!
 
@@ -216,7 +220,7 @@ be set before the models are loaded. See [Rails](rails.html#keeping-values-out-o
 Encrypt and decrypt files and IO streams. See [Files](files.html) for the full treatment.
 
 ~~~ruby
-SymmetricEncryption::Writer.open(file_name_or_stream, compress: nil, **args) { |file| ... }
+SymmetricEncryption::Writer.open(file_name_or_stream, compress: nil, close_stream: true, **args) { |file| ... }
 SymmetricEncryption::Writer.write(file_name_or_stream, data, **args)
 SymmetricEncryption::Writer.encrypt(source:, target:, **args)
 
@@ -238,7 +242,9 @@ cipher refuses a size that cannot be used. See [Choosing the chunk size](securit
 
 `Writer#abandon` closes the underlying stream without finishing the encrypted one, for use in place
 of `close` after a failure part way through, which is what `Writer.open` does when its block
-raises. See [Who closes what](files.html#who-closes-what).
+raises, or its thread is killed. `abandon(close_stream: false)` leaves the underlying stream open,
+as `Writer.open(stream, close_stream: false)` does with a block. See
+[Who closes what](files.html#who-closes-what).
 
 ## Cipher
 
@@ -276,6 +282,57 @@ Encodings: `:base64strict`, `:base64`, `:base64urlsafe`, `:base16`, `:none`.
 | `:boolean` | `TrueClass` or `FalseClass` |
 | `:json` | Serialized with JSON |
 | `:yaml` | Serialized with YAML |
+
+## Exceptions
+
+Every exception that Symmetric Encryption raises itself is a `SymmetricEncryption::Error`, which is a
+`StandardError`. Its subclasses say who has to act:
+
+| Exception | Raised when | Who acts |
+|---|---|---|
+| `SymmetricEncryption::ConfigError` | The configuration is wrong, such as a configuration file that cannot be found or whose ERB or YAML cannot be read, a cipher whose configuration does not say how to read its key, or nothing has been configured yet. | Whoever runs the application: fix the configuration and start it again. |
+| `SymmetricEncryption::UnknownVersionError`, a `ConfigError` | No configured cipher has the version that a value or file names in its header, or that was asked for with `version:`. | Whoever runs the application: put the key for that version back as a secondary cipher. |
+| `SymmetricEncryption::KeystoreError`, a `ConfigError` | A keystore cannot supply the key for a cipher: its key file is missing or does not have the permissions or owner it should, its environment variable is not set, the cloud KMS refused or could not be reached, or its key encrypting key cannot decrypt it. | Whoever runs the application: put the key, its file or the access to the KMS right, and start it again. |
+| `SymmetricEncryption::DecryptionError` | The data cannot be decrypted with the cipher that its version selects. It is not encrypted, it has been damaged, cut short or changed, or it was encrypted with another key under the same version. | Whoever owns the data, since no configuration reads it. |
+| `SymmetricEncryption::CoercionError` | The value was decrypted, but cannot be converted to the `type:` that `decrypt` was asked for: it was stored as another type, or it is `:yaml` holding what `YAML.load` refuses to load, such as a Date, a Time, or a Hash, Array or other object that appears in it more than once. | Whoever wrote the code that reads the value, or stored it. |
+
+`DecryptionError` is deliberately a single class. Which of those it is cannot be told apart
+reliably: an authenticated cipher reports a changed value and a value encrypted with another key the
+same way, and `aes-256-cbc` cannot detect most of them at all. The error that OpenSSL or Zlib raised
+is kept as its `cause`, and neither quotes the data. Under `aes-256-cbc`, a damaged compressed
+stream can still raise `Zlib::GzipReader`'s own errors from a read inside the block of
+`Reader.open`: see [Errors while reading](files.html#errors-while-reading).
+
+`KeystoreError` names the version of the cipher whose key could not be read, and the keystore that
+holds it. The error the keystore ran into, such as one from the AWS or Google Cloud SDK, is kept as
+its `cause`. It is a `ConfigError`, so a `rescue SymmetricEncryption::ConfigError` around loading
+the configuration still rescues a key file that cannot be read.
+
+Keeping `UnknownVersionError` apart from `DecryptionError` means that a job which skips the records
+it cannot decrypt does not quietly skip every record when a key has been removed from the
+configuration too early. Rescue both to handle any value that cannot be decrypted, as `try_decrypt`
+does:
+
+~~~ruby
+begin
+  SymmetricEncryption.decrypt(value)
+rescue SymmetricEncryption::DecryptionError, SymmetricEncryption::UnknownVersionError
+  nil
+end
+~~~
+
+`CoercionError` names the class of the error that the conversion raised, but does not quote the
+value, and does not keep that error as its `cause`, since its message quotes the value, which was
+decrypted.
+
+A mistake in the arguments a method is called with raises `ArgumentError`, such as a `chunk_size`
+that a header cannot record, a `cipher_name` that data under the version may not be encrypted
+with, or a `cipher_name` that OpenSSL does not support, given to `Cipher.new` or `Key.new`, or held
+by a cipher in the configuration file.
+`Reader` and `Writer` raise `IOError` and `EOFError` where Ruby's own IO does.
+
+`SymmetricEncryption::CipherError` is the deprecated name of `SymmetricEncryption::Error`, kept so
+that code written for v4 still rescues everything it did. It will be removed in v6.
 
 ## Next steps
 

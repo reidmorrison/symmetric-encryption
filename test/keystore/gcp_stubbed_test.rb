@@ -1,5 +1,17 @@
 require_relative "../test_helper"
-require "google/cloud/kms/v1"
+
+begin
+  require "google/cloud/kms/v1"
+rescue LoadError => e
+  # Only a missing file skips these tests. A gem that is installed but fails to load, such as grpc
+  # without a native extension built for this Ruby, or one whose dependency has been removed, fails
+  # the run instead.
+  raise unless e.path == "google/cloud/kms/v1"
+
+  # grpc, which google-cloud-kms needs, does not support JRuby, so the Gemfile leaves it out there.
+  puts "Not running the stubbed Google Cloud KMS tests because the google-cloud-kms gem is not installed."
+  return
+end
 
 module SymmetricEncryption
   module Keystore
@@ -264,7 +276,7 @@ module SymmetricEncryption
             with_stubbed_client do
               keystore.write(data_key)
               FileUtils.chmod(0o666, "#{the_test_path}/tester.encrypted_key")
-              error = assert_raises(SymmetricEncryption::ConfigError) { keystore.read }
+              error = assert_raises(SymmetricEncryption::KeystoreError) { keystore.read }
 
               assert_includes error.message, "has the wrong permissions: 0666. Expected 0600 or 0400."
             end
@@ -296,7 +308,7 @@ module SymmetricEncryption
 
             with_stubbed_client do
               keystore.write(data_key)
-              error = assert_raises(SymmetricEncryption::ConfigError) { picky.read }
+              error = assert_raises(SymmetricEncryption::KeystoreError) { picky.read }
 
               assert_includes error.message, "has the wrong owner:"
             end
@@ -330,9 +342,9 @@ module SymmetricEncryption
               key_file: "#{the_test_path}/tester.encrypted_key", app_name: "tester", environment: "test"
             )
 
-            error = assert_raises(RuntimeError) { keystore.crypto_key }
+            error = assert_raises(SymmetricEncryption::KeystoreError) { keystore.crypto_key }
 
-            assert_includes error.message, "GOOGLE_CLOUD_PROJECT must be set"
+            assert_includes error.message, "needs GOOGLE_CLOUD_PROJECT to be set"
           end
         end
 
@@ -355,9 +367,9 @@ module SymmetricEncryption
           it "raises when the keyfile is not set" do
             previous = ENV.delete("GOOGLE_CLOUD_KEYFILE")
 
-            error = assert_raises(RuntimeError) { keystore.send(:credentials) }
+            error = assert_raises(SymmetricEncryption::KeystoreError) { keystore.send(:credentials) }
 
-            assert_includes error.message, "GOOGLE_CLOUD_KEYFILE must be set"
+            assert_includes error.message, "needs GOOGLE_CLOUD_KEYFILE to be set"
           ensure
             ENV["GOOGLE_CLOUD_KEYFILE"] = previous if previous
           end

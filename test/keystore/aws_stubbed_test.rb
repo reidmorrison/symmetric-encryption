@@ -255,7 +255,7 @@ module SymmetricEncryption
             file_name = key_config[:key_files].first[:file_name]
             FileUtils.chmod(0o666, file_name)
 
-            error = assert_raises(SymmetricEncryption::ConfigError) do
+            error = assert_raises(SymmetricEncryption::KeystoreError) do
               SymmetricEncryption::Keystore.read_key(**key_config, region: regions.first)
             end
 
@@ -271,7 +271,7 @@ module SymmetricEncryption
           end
 
           it "refuses a key file owned by another user" do
-            error = assert_raises(SymmetricEncryption::ConfigError) do
+            error = assert_raises(SymmetricEncryption::KeystoreError) do
               SymmetricEncryption::Keystore.read_key(**key_config, region: regions.first, owner: Process.uid + 1)
             end
 
@@ -315,7 +315,7 @@ module SymmetricEncryption
               region:           "eu-west-1"
             )
 
-            error = assert_raises(SymmetricEncryption::ConfigError) { keystore.read }
+            error = assert_raises(SymmetricEncryption::KeystoreError) { keystore.read }
 
             assert_includes error.message, "region: eu-west-1 not available in the supplied key_files"
           end
@@ -329,7 +329,7 @@ module SymmetricEncryption
               region:           "us-east-1"
             )
 
-            assert_raises(ArgumentError) { keystore.write(data_key) }
+            assert_raises(SymmetricEncryption::ConfigError) { keystore.write(data_key) }
           end
         end
       end

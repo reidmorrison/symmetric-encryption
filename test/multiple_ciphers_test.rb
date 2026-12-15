@@ -48,7 +48,7 @@ class MultipleCiphersTest < Minitest::Test
       end
 
       it "raises when no cipher has that version" do
-        error = assert_raises SymmetricEncryption::CipherError do
+        error = assert_raises SymmetricEncryption::UnknownVersionError do
           SymmetricEncryption.encrypt(clear_value, version: 99)
         end
 
@@ -60,7 +60,7 @@ class MultipleCiphersTest < Minitest::Test
     # versions that are available.
     describe ".cipher" do
       it "raises when no cipher has that version" do
-        error = assert_raises SymmetricEncryption::CipherError do
+        error = assert_raises SymmetricEncryption::UnknownVersionError do
           SymmetricEncryption.cipher(99)
         end
 
@@ -95,7 +95,7 @@ class MultipleCiphersTest < Minitest::Test
       it "raises when no cipher has the version supplied" do
         headerless = SymmetricEncryption.cipher.encrypt(clear_value, header: false)
 
-        assert_raises SymmetricEncryption::CipherError do
+        assert_raises SymmetricEncryption::UnknownVersionError do
           SymmetricEncryption.decrypt(headerless, version: 99)
         end
       end
