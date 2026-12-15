@@ -137,8 +137,9 @@ module SymmetricEncryption
       # Returns [Integer] encrypted file key version.
       # Returns [nil] if the file is not encrypted or does not have a header.
       #
-      # Raises when the file is encrypted but cannot be read here, such as one encrypted with a key
-      # that is not configured, rather than taking it for a file that holds encrypted values.
+      # Lets through any error from reading the start of an encrypted file, such as one encrypted
+      # with a key that is not configured here, rather than taking it for a file that holds
+      # encrypted values.
       def encrypted_file_version(file_name)
         return unless SymmetricEncryption::Reader.header_present?(file_name)
 
