@@ -65,7 +65,8 @@ The command names the environments it rotated. Development and test hold their k
 itself, so there is no keystore to generate a new key from and they are left unchanged.
 
 The new key uses the same cipher and `encoding` as the current one. Supply `--cipher-name` to move to another
-cipher, such as from `aes-256-cbc` to `aes-256-gcm`:
+cipher, such as from `aes-256-cbc` to `aes-256-gcm`, or from a 128 bit cipher to a 256 bit one (see
+[Post-quantum security](security.html#post-quantum-security)):
 
     symmetric-encryption --rotate-keys --rolling-deploy --cipher-name aes-256-gcm --app-name my_app
 

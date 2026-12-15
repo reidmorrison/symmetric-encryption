@@ -189,7 +189,7 @@ holds only a pointer to it, or an encrypted copy of it that the keystore can unl
 * [Configuration](configuration.html): the configuration file and the keystores.
 * [Rails](rails.html) and [Mongoid](mongoid.html): encrypted model attributes and fields.
 * [Files](files.html): encrypted files and streams.
-* [Security](security.html): authenticated encryption, threat model, and PCI compliance.
+* [Security](security.html): authenticated encryption, threat model, post-quantum security, and PCI compliance.
 
 ## Support
 

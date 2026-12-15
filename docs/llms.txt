@@ -23,7 +23,7 @@ Key facts:
 - [Files](https://raw.githubusercontent.com/reidmorrison/symmetric-encryption/main/docs/files.md): `Writer` and `Reader` for files and IO streams of any size, compression, streams, CSV, HTTP uploads, encoding pitfalls, and IOStreams integration.
 - [Command Line](https://raw.githubusercontent.com/reidmorrison/symmetric-encryption/main/docs/cli.md): Every option of the `symmetric-encryption` command: encrypting and decrypting files and strings, generating configuration and keys, and key rotation.
 - [Key Rotation](https://raw.githubusercontent.com/reidmorrison/symmetric-encryption/main/docs/key_rotation.md): Introducing a new key without downtime, re-encrypting existing data and files, retiring old keys, and using more than one key at a time including a key per customer with `with_cipher`.
-- [Security](https://raw.githubusercontent.com/reidmorrison/symmetric-encryption/main/docs/security.md): Authenticated encryption with `aes-256-gcm`, what it protects against, chunked authenticated streams, and PCI DSS compliance procedures.
+- [Security](https://raw.githubusercontent.com/reidmorrison/symmetric-encryption/main/docs/security.md): Authenticated encryption with `aes-256-gcm`, what it protects against, chunked authenticated streams, post-quantum security, and PCI DSS compliance procedures.
 - [API](https://raw.githubusercontent.com/reidmorrison/symmetric-encryption/main/docs/api.md): Method reference for `encrypt`, `decrypt`, `try_decrypt`, `encrypted?`, `with_cipher`, `Writer`, `Reader`, `Cipher`, and the coercion types.
 
 ## Optional

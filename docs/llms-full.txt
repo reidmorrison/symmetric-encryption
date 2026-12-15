@@ -194,7 +194,7 @@ holds only a pointer to it, or an encrypted copy of it that the keystore can unl
 * [Configuration](configuration.html): the configuration file and the keystores.
 * [Rails](rails.html) and [Mongoid](mongoid.html): encrypted model attributes and fields.
 * [Files](files.html): encrypted files and streams.
-* [Security](security.html): authenticated encryption, threat model, and PCI compliance.
+* [Security](security.html): authenticated encryption, threat model, post-quantum security, and PCI compliance.
 
 ## Support
 
@@ -1002,6 +1002,9 @@ decrypt everything encrypted with that key, so use a keystore in production.
 | `aes-192-cbc` | 24 bytes | 16 bytes |
 | `aes-256-cbc` | 32 bytes | 16 bytes |
 | `aes-256-gcm` | 32 bytes | 12 bytes, not used to encrypt |
+
+Give a new key a 256 bit cipher. The 128 and 192 bit ones are listed for configurations that
+already use them: see [Post-quantum security](security.html#post-quantum-security).
 
 A random binary key cannot be written into YAML as an ordinary quoted string. Most of its bytes are
 not printable, and an escape such as `"\xB1"` is read back as the *character* `U+00B1`, which is two
@@ -2251,7 +2254,8 @@ The command names the environments it rotated. Development and test hold their k
 itself, so there is no keystore to generate a new key from and they are left unchanged.
 
 The new key uses the same cipher and `encoding` as the current one. Supply `--cipher-name` to move to another
-cipher, such as from `aes-256-cbc` to `aes-256-gcm`:
+cipher, such as from `aes-256-cbc` to `aes-256-gcm`, or from a 128 bit cipher to a 256 bit one (see
+[Post-quantum security](security.html#post-quantum-security)):
 
     symmetric-encryption --rotate-keys --rolling-deploy --cipher-name aes-256-gcm --app-name my_app
 
@@ -2609,8 +2613,8 @@ end
 
 ## Security
 
-This page covers detecting tampering with an authenticated cipher, and what Symmetric Encryption
-contributes towards PCI compliance.
+This page covers detecting tampering with an authenticated cipher, how Symmetric Encryption stands
+against quantum computers, and what it contributes towards PCI compliance.
 
 ## Authenticated encryption
 `aes-256-gcm` is the cipher `symmetric-encryption --generate` writes, and it is authenticated.
@@ -2886,6 +2890,79 @@ supplying the version explicitly:
 ~~~ruby
 SymmetricEncryption.decrypt(old_value, version: 1)
 ~~~
+
+## Post-quantum security
+
+Symmetric Encryption encrypts data with AES, and quantum computers do not break AES. With a 256 bit
+key, as `aes-256-gcm` and `aes-256-cbc` use, encrypted data stays out of reach of one. What quantum
+computers do break is public key cryptography: the RSA and elliptic curve key exchanges that TLS and
+SSH use, which is what protects a key while it crosses a network on its way to your servers.
+
+### What a quantum computer changes
+
+* **Public key cryptography is broken.** Shor's algorithm recovers the private key of RSA and
+  elliptic curve cryptography. NIST will deprecate these algorithms after 2030 and disallow them
+  after 2035, in favor of post-quantum ones such as ML-KEM for agreeing keys
+  ([NIST IR 8547](https://doi.org/10.6028/NIST.IR.8547)). Symmetric Encryption itself uses no
+  public key cryptography, apart from the RSA key encrypting key that a configuration written
+  before v4 can still name.
+* **Symmetric keys are weakened, not broken.** Grover's algorithm speeds up a brute force search
+  for a key, which in theory halves the key's strength in bits. NIST places AES-128 in the lowest
+  of its five post-quantum security categories and AES-256 in the highest.
+* **What is recorded today can be decrypted later.** An attacker can keep stolen or intercepted
+  data until a large enough quantum computer exists, so data that has to stay secret for years is
+  already at risk. A value stolen from the database is protected by its AES key alone. A key that
+  crossed the network is protected by the key exchange of the TLS or SSH session that carried it.
+
+### Recommendations
+
+**Encrypt with a 256 bit key.** Check the `cipher_name` of every production entry in
+`symmetric-encryption.yml`. An entry that leaves it out uses `aes-256-cbc`. One that names a 128 or
+192 bit cipher, such as `aes-128-cbc`, is worth moving to `aes-256-gcm`: rotate the key and
+re-encrypt the data, as described in [Key Rotation](key_rotation.html):
+
+    symmetric-encryption --rotate-keys --rolling-deploy --cipher-name aes-256-gcm --app-name my_app --environments production
+
+Re-encrypting does not reach copies made before it, such as database backups, which stay
+encrypted with the old key.
+
+**Retire an RSA key encrypting key.** A configuration written before v4 can protect its keys with
+a `private_rsa_key`. A quantum computer gains an attacker little here, since Symmetric Encryption
+keeps the RSA public key nowhere but inside the private key in the configuration file, and whoever
+has that file has the private key already. But it is the one place Symmetric Encryption uses an algorithm that NIST
+will disallow. `--rotate-keys` protects the new key with AES key encrypting keys, as every key
+written since v4 is, and keeps the old one readable until the data has been re-encrypted and its
+entry removed.
+
+**Carry keys over a post-quantum key exchange.** Wherever a key crosses a network, the session that
+carries it should agree its own key with a post-quantum algorithm, or a recording of it can be
+decrypted later:
+
+* **AWS KMS and Google Cloud KMS keystores.** The data encryption key travels over TLS to the
+  cloud each time a key is written, and back, decrypted, each time the application reads its
+  keys. Both services accept `X25519MLKEM768`, a hybrid of ML-KEM and X25519, from a client that
+  offers it, as checked in December 2026.
+  * The `aws-sdk-kms` gem connects through Ruby's `openssl`, which offers it when Ruby is built
+    against OpenSSL 3.5 or later. To see which OpenSSL Ruby uses:
+
+        ruby -ropenssl -e 'puts OpenSSL::OPENSSL_LIBRARY_VERSION'
+
+  * The `google-cloud-kms` gem connects through gRPC, which brings its own TLS library rather than
+    using Ruby's. Version 1.84 of the `grpc` gem, the one checked, offers it.
+* **File keystore.** The application reads its key files from disk, so no key crosses the network
+  while it runs. Copy the key files to the servers over SSH with OpenSSH 9.0 or later at both ends,
+  which agree a post-quantum hybrid key exchange by default: `mlkem768x25519-sha256` from 10.0,
+  and `sntrup761x25519-sha512` before that.
+* **Environment and Heroku keystores, and an `encrypted_key` in the configuration file.** The
+  configuration file holds the key encrypting key unencrypted and travels with the application's
+  source code, and the encrypted data encryption key travels with it or in an environment
+  variable. Each channel they cross, such as `git` over SSH or HTTPS and the deployment tooling,
+  needs a post-quantum key exchange too.
+
+**Nothing else needs to change.** Post-quantum algorithms such as ML-KEM replace the public key
+cryptography that two parties use to agree on a key. Symmetric Encryption encrypts and decrypts with
+the same key on the same servers, so it has no use for one, and offers no post-quantum setting. Data
+already encrypted with a 256 bit key does not need to be encrypted again.
 
 ## PCI compliance
 The primary purpose of Symmetric Encryption is to secure data at rest and in-flight. It also
