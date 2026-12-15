@@ -457,6 +457,26 @@ module SymmetricEncryption
         end
       end
 
+      describe "--re-encrypt" do
+        # So that a script running it finds out, after every other file has been re-encrypted.
+        it "exits with an error after naming a file it could not re-encrypt" do
+          file_name = "#{the_test_path}/unknown_key.dat"
+          # The header of an encrypted file, naming a key version that is not configured.
+          File.binwrite(file_name, "@EnC#{[99, 0].pack('CC')}junk")
+
+          error = nil
+          out,  = capture_io do
+            error = assert_raises(SystemExit) do
+              CLI.new(%W[--re-encrypt #{the_test_path}/*.dat --config #{the_config_file_name} --env test]).run!
+            end
+          end
+
+          refute_predicate error, :success?
+          assert_includes out, "Failed re-encrypting: #{file_name}"
+          assert_includes out, "Could not re-encrypt 1 file(s)"
+        end
+      end
+
       describe "--new-password" do
         it "generates and encrypts a new password" do
           out, = capture_io do

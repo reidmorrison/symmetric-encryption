@@ -56,7 +56,7 @@ module SymmetricEncryption
         run_migrate
       elsif re_encrypt
         load_config
-        SymmetricEncryption::Utils::ReEncryptFiles.new(version: version).process_directory(re_encrypt)
+        run_re_encrypt
       elsif activate_key
         run_activate_key
       elsif rotate_kek
@@ -265,6 +265,16 @@ module SymmetricEncryption
       cfg                = Keystore.generate_data_keys(keystore: keystore, **args)
       Config.write_file(config_file_path, cfg)
       puts "New configuration file created at: #{config_file_path}"
+    end
+
+    # Re-encrypts every file it can, and exits with an error when any of them could not be, so
+    # that a script running it finds out. The files that failed have already been named.
+    def run_re_encrypt
+      failed = SymmetricEncryption::Utils::ReEncryptFiles.new(version: version).process_directory(re_encrypt)
+      return if failed.empty?
+
+      puts "Could not re-encrypt #{failed.size} file(s), named above. They have been left unchanged."
+      exit(-4)
     end
 
     def run_migrate

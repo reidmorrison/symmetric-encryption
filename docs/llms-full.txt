@@ -2055,6 +2055,10 @@ Values that cannot be decrypted in the current environment are left alone:
 symmetric-encryption --re-encrypt "**/*.yml"
 ~~~
 
+A file it cannot re-encrypt, such as an encrypted file from another environment whose key is not
+configured here, is named along with the reason and left unchanged, and the rest are still processed.
+The command then exits with an error, so that a script running it finds out.
+
 ## Step 4: Manage keys
 
 See [Key Rotation](key_rotation.html) for when and why to run these.

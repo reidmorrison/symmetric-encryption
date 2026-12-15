@@ -102,33 +102,46 @@ module SymmetricEncryption
 
       # Process a directory of files.
       #
+      # Every file is processed on its own. One that cannot be re-encrypted, such as an encrypted
+      # file that has been damaged, or that was encrypted with a key that is not configured here,
+      # is named along with the reason and left as it was, and the files after it are still
+      # processed.
+      #
+      # Returns [Array<String>] the names of the files that could not be re-encrypted.
+      #
       # Parameters:
       #   path: [String]
       #     Search path to look for files in.
       #     Example: '../../**/*.yml'
       def process_directory(path)
+        failed = []
         Dir[path].each do |file_name|
           next if File.directory?(file_name)
 
-          if (v = encrypted_file_version(file_name))
-            if v == version
-              puts "Skipping already re-encrypted file: #{file_name}"
-            else
-              puts "Re-encrypting entire file: #{file_name}"
-              re_encrypt_file(file_name)
-            end
-          else
-            begin
-              count = re_encrypt_contents(file_name)
-              puts "Re-encrypted #{count} encrypted value(s) in: #{file_name}" if count.positive?
-            rescue StandardError => e
-              puts "Failed re-encrypting the file contents of: #{file_name}. #{e.class.name}: #{e.message}"
-            end
-          end
+          process_file(file_name)
+        rescue StandardError => e
+          failed << file_name
+          puts "Failed re-encrypting: #{file_name}. #{e.class.name}: #{e.message}"
         end
+        failed
       end
 
       private
+
+      # Re-encrypts the whole file when it is an encrypted file, otherwise the encrypted values in it.
+      def process_file(file_name)
+        if (v = encrypted_file_version(file_name))
+          if v == version
+            puts "Skipping already re-encrypted file: #{file_name}"
+          else
+            puts "Re-encrypting entire file: #{file_name}"
+            re_encrypt_file(file_name)
+          end
+        else
+          count = re_encrypt_contents(file_name)
+          puts "Re-encrypted #{count} encrypted value(s) in: #{file_name}" if count.positive?
+        end
+      end
 
       def regexp
         @regexp ||= %r{#{SymmetricEncryption.cipher.encoded_magic_header}([A-Za-z0-9+/]+[=\\n]*)}

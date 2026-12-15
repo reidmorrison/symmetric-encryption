@@ -536,6 +536,12 @@ This project adheres to [Semantic Versioning](http://semver.org/).
   instead of returning true for an encrypted file whose key is not configured, and it now also
   answers for a file without a header while the default cipher is an authenticated one, which
   cannot read such a file.
+- `--re-encrypt` stopped at the first encrypted file it could not re-encrypt, such as one encrypted
+  with a key that is not configured in this environment, and left every file after it as it was.
+  It now names each file it cannot re-encrypt along with the reason, leaves that file unchanged,
+  and goes on to the rest. It exits with an error at the end when any file failed, including a
+  file whose encrypted values could not be re-encrypted, which it used to report and then exit
+  successfully. `ReEncryptFiles#process_directory` returns the names of the files that failed.
 - `Keystore::Memory#write` assigned to a reader-only attribute and raised `NoMethodError`, which
   also broke `Keystore::Memory.generate_data_key`. The configuration it returns also referenced
   an undefined `iv`.

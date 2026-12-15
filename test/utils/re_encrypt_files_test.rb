@@ -183,6 +183,37 @@ module SymmetricEncryption
             assert_includes out, "Skipping already re-encrypted file"
           end
 
+          # A directory can hold a file from another application or environment, encrypted with a
+          # key that is not configured here. Files are processed in name order, so the one that
+          # fails comes first.
+          it "names a file it cannot re-encrypt, leaves it alone, and goes on to the others" do
+            unknown = "#{the_test_path}/a_unknown_key.dat"
+            SymmetricEncryption::Writer.write(unknown, "Hello World", version: old_version)
+            bytes = File.binread(unknown)
+            # The header's version byte, naming a key that is not configured.
+            bytes.setbyte(4, 99)
+            File.binwrite(unknown, bytes)
+            older = "#{the_test_path}/b_older.dat"
+            SymmetricEncryption::Writer.write(older, "Hello World", version: old_version)
+
+            failed = nil
+            out,   = capture_io { failed = re_encrypt.process_directory("#{the_test_path}/*.dat") }
+
+            assert_equal [unknown], failed
+            assert_includes out, "Failed re-encrypting: #{unknown}"
+            assert_equal bytes, File.binread(unknown)
+            assert_equal "Hello World", SymmetricEncryption::Reader.read(older)
+          end
+
+          it "returns no files when it could re-encrypt every one" do
+            File.write("#{the_test_path}/application.yml", "password: #{old_encrypted}\n")
+
+            failed = nil
+            capture_io { failed = re_encrypt.process_directory("#{the_test_path}/*.yml") }
+
+            assert_empty failed
+          end
+
           it "skips directories" do
             FileUtils.makedirs("#{the_test_path}/subdir")
 
