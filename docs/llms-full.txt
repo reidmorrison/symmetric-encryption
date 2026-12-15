@@ -68,13 +68,13 @@ Before generating any keys, you can try the library with a throwaway key. Paste 
 require "symmetric_encryption"
 
 SymmetricEncryption.cipher = SymmetricEncryption::Cipher.new(
-  key:         "1234567890ABCDEF",
-  iv:          "1234567890ABCDEF",
-  cipher_name: "aes-128-cbc"
+  key:         "1234567890ABCDEF1234567890ABCDEF",
+  iv:          "1234567890AB",
+  cipher_name: "aes-256-gcm"
 )
 
 encrypted = SymmetricEncryption.encrypt("Hello World")
-# => "QEVuQwAANIuPIXv/ii1IP1dF6T0NpQ=="
+# => "QEVuQwBIDAAdKZl6fo6G+hNVjI8QAJ4Gsc0EEcPQPn1rSShzcGVc4MHh5hKU7U6jEw=="
 
 SymmetricEncryption.decrypt(encrypted)
 # => "Hello World"
@@ -88,8 +88,9 @@ That key is in this documentation, so it is not a secret. It is only for seeing 
 symmetric-encryption --generate --app-name my_app
 ~~~
 
-This writes `config/symmetric-encryption.yml`, which belongs in source control, and one key file per
-environment under `~/.symmetric-encryption`, which does not. See
+This writes `config/symmetric-encryption.yml`, which belongs in source control, and two key files
+for each environment other than development and test under `~/.symmetric-encryption`, which do
+not. See
 [Configuration](configuration.html).
 
 ### 4. Encrypt a database column
@@ -122,7 +123,7 @@ While the database holds ciphertext:
 
 ~~~sql
 SELECT ssn FROM people;
--- QEVuQwJAEACOYREfF1cAXU0B8Xre7bISBCV415agBWeiX6cF1boT2g==
+-- QEVuQwFIDAD+zUoP943kuKUKkusQADHH1pWv4FZogkCP/pD8lCA/gYxvxoIm5MA=
 ~~~
 
 Continue with the [Guide](guide.html), which builds up from here one step at a time.
@@ -177,7 +178,8 @@ be read.
 cipher version and a flags byte, before the value is base64 encoded. Decryption reads the version out
 of the header and looks up the matching cipher, which is why introducing a new key does not require
 re-encrypting anything. The header is 6 bytes, growing when it also carries a random initialization
-vector or an encrypted key.
+vector or an encrypted key. Under `aes-256-gcm` it always carries an initialization vector and an
+auth tag, 38 bytes in all.
 
 Because the version travels with the value, decryption never guesses. It will not try other keys when
 one fails, since decrypting with the wrong key can quietly succeed and return garbage.
@@ -220,9 +222,9 @@ You do not need a configuration file to try the library. Set a cipher by hand wi
 require "symmetric_encryption"
 
 SymmetricEncryption.cipher = SymmetricEncryption::Cipher.new(
-  key:         "1234567890ABCDEF",
-  iv:          "1234567890ABCDEF",
-  cipher_name: "aes-128-cbc"
+  key:         "1234567890ABCDEF1234567890ABCDEF",
+  iv:          "1234567890AB",
+  cipher_name: "aes-256-gcm"
 )
 ~~~
 
@@ -230,7 +232,7 @@ Now encrypt and decrypt:
 
 ~~~ruby
 encrypted = SymmetricEncryption.encrypt("Hello World")
-# => "QEVuQwAANIuPIXv/ii1IP1dF6T0NpQ=="
+# => "QEVuQwBIDAAdKZl6fo6G+hNVjI8QAJ4Gsc0EEcPQPn1rSShzcGVc4MHh5hKU7U6jEw=="
 
 SymmetricEncryption.decrypt(encrypted)
 # => "Hello World"
@@ -325,7 +327,7 @@ The database holds only ciphertext:
 
 ~~~sql
 SELECT name, ssn FROM people;
--- Jack | QEVuQwJAEACOYREfF1cAXU0B8Xre7bISBCV415agBWeiX6cF1boT2g==
+-- Jack | QEVuQwFIDAD+zUoP943kuKUKkusQADHH1pWv4FZogkCP/pD8lCA/gYxvxoIm5MA=
 ~~~
 
 Using Mongoid instead? See [Mongoid](mongoid.html), which uses a `field ... encrypted: true` option
@@ -427,11 +429,15 @@ model's `filter_attributes` when it is declared:
 
 ~~~ruby
 person.inspect
-# => #<Person id: 1, name: "Jack", ssn: [FILTERED], age: [FILTERED]>
+# => #<Person id: 1, name: "Jack", ssn: [FILTERED], age: [FILTERED], date_of_birth: [FILTERED]>
 
 Person.filter_attributes
-# => [:ssn, :age]
+# => [:passw, ..., :ssn, ..., :age, :date_of_birth]
 ~~~
+
+`filter_attributes` starts with the application's own `config.filter_parameters`, which Active
+Record copies into every model, and each encrypted attribute is added to it unless it is there
+already.
 
 This also adds `"person.ssn"` to the application's `config.filter_parameters`, so the value is
 filtered out of request parameters in the logs too.
@@ -483,7 +489,7 @@ production:
   adapter:  postgresql
   database: my_app_production
   username: my_app
-  password: <%= SymmetricEncryption.try_decrypt("QEVuQwJAEACOYREfF1cAXU0B8Xre7bISBCV415agBWeiX6cF1boT2g==") %>
+  password: <%= SymmetricEncryption.try_decrypt("QEVuQwFIDABejQxDgdzufIQIlAoQAI6Bpq4m88levL/K44+9pU3XRr6CSEeGX/hCzw==") %>
 ~~~
 
 `try_decrypt` rather than `decrypt`: it returns `nil` instead of raising when the value cannot be
@@ -582,7 +588,7 @@ Start at Step 1 and stop when your setup works. Most applications never get past
 gem "symmetric-encryption"
 ~~~
 
-In Rails, add it *after* the rails gems. Then:
+Then:
 
 ~~~
 bundle install
@@ -600,16 +606,16 @@ New configuration file created at: config/symmetric-encryption.yml
 
 Useful options:
 
-* `--app-name NAME` — used in key file names and environment variable names. In Rails, use the
+* `--app-name NAME`: used in key file names and environment variable names. In Rails, use the
   application name, lowercase. Default: `symmetric-encryption`
-* `--environments LIST` — comma separated. Default: `development,test,release,production`
-* `--key-path PATH` — where key files are written. Default: `~/.symmetric-encryption`
-* `--keystore NAME` — one of `file`, `environment`, `heroku`, `aws`, `gcp`. Default: `file`
-* `--cipher-name NAME` — Default: `aes-256-gcm`, which is authenticated: it detects any change
+* `--environments LIST`: comma separated. Default: `development,test,release,production`
+* `--key-path PATH`: where key files are written. Default: `~/.symmetric-encryption`
+* `--keystore NAME`: one of `file`, `environment`, `heroku`, `aws`, `gcp`. Default: `file`
+* `--cipher-name NAME`: the cipher of the new keys. Default: `aes-256-gcm`, which is authenticated: it detects any change
   to an encrypted value rather than decrypting whatever it is given. See
   [Security](security.html). Supply `aes-256-cbc` for the unauthenticated cipher used before v5.
-* `--config PATH` — Default: `config/symmetric-encryption.yml`
-* `--regions LIST` — AWS KMS only. Default: `us-east-1,us-east-2,us-west-1,us-west-2`
+* `--config PATH`: the configuration file to write. Default: `config/symmetric-encryption.yml`
+* `--regions LIST`: AWS KMS only. Default: `us-east-1,us-east-2,us-west-1,us-west-2`
 
 Every option is listed on the [Command Line](cli.html) page.
 
@@ -635,23 +641,33 @@ production:
   - keystore: :file
     cipher_name: aes-256-gcm
     version: 1
-    key_filename: /home/deploy/.symmetric-encryption/my_app_production_v1.encrypted_key
+    key_filename: "/home/deploy/.symmetric-encryption/my_app_production_v1.encrypted_key"
     iv: !binary |-
-      k7jzJiVAWfUTCcJd
+      S8H42nje6kM61I9L
     key_encrypting_key:
       encrypted_key: !binary |-
-        WTfUx7X3WiwJ8zWqC+0wnCzhxngB7/RSrKWhrMFyykQ=
+        Km6OPwRUTs6cYOHHOj8ZLqK9+M6L86Y2lf5xCBZTkmh1MrqenW1Anp1zgKtc1z/S
       iv: !binary |-
-        igiEwwHM8ukpX3zwQT+LDw==
+        axL2qZq4R5yEyr2N
+      key_encrypting_key:
+        key_filename: "/home/deploy/.symmetric-encryption/my_app_production_v1.kekek"
+        iv: !binary |-
+          tPQOISQTG2eor/U1
 ~~~
 
-Three things are worth noticing.
+Four things are worth noticing.
 
 **Development and test hold their key in the file itself.** For a given cipher that key is the same in
 every generated configuration file and is published in this documentation, so it is not a secret. It means a new
 developer needs no key files to run the application or its test suite. Never put private data through
 those environments. It is generated for the same cipher as the other environments, so that development
 and test encrypt the way production does.
+
+**Production's key takes two key files as well as the configuration file.** The data encryption
+key is in `my_app_production_v1.encrypted_key`, encrypted by the key encrypting key. That key is in
+the configuration file under `key_encrypting_key`, encrypted in turn by a third key, which is in
+`my_app_production_v1.kekek`. Reading the data encryption key takes both key files and the
+configuration file.
 
 **The keystore is a per environment setting.** One configuration file can use a different keystore in
 every environment. There is nothing to merge by hand.
@@ -668,18 +684,25 @@ The generated files divide in two, and keeping them apart is the whole point:
 |---|---|---|
 | `config/symmetric-encryption.yml` | **Yes** | Every environment |
 | `~/.symmetric-encryption/my_app_production_v1.encrypted_key` | **Never** | Production servers only |
+| `~/.symmetric-encryption/my_app_production_v1.kekek` | **Never** | Production servers only |
 
-Deploy each environment's key file only to that environment's servers, so that one environment cannot
-decrypt another's data. Every server *within* an environment gets the same key file.
+Deploy each environment's key files only to that environment's servers, so that one environment
+cannot decrypt another's data. Every server *within* an environment gets the same key files, at the
+path that `key_filename` names in the configuration file.
 
-Lock the key files down. Symmetric Encryption refuses to read a key file that other users on the
-machine can read:
+Symmetric Encryption creates the key files readable by their owner alone, and refuses to read a key
+file that other users on the machine can read. Keep it that way on the servers:
 
 ~~~
-chmod -R 0400 ~/.symmetric-encryption
+chmod 0700 ~/.symmetric-encryption
+chmod 0400 ~/.symmetric-encryption/*
 ~~~
 
-Do this **after** running `symmetric-encryption`, not before, or generation cannot write the files.
+Leave the directory itself at `0700`. A directory needs execute permission to be entered, so a
+recursive `chmod -R 0400` locks the owner out of the key files too. Run the `chmod` again after
+`--rotate-keys` or `--rotate-kek`, which write new key files with the first of the permissions the
+configuration allows, `0600` by default, and keep any key file they replace alongside it, renamed
+with a timestamp suffix.
 
 To meet PCI compliance these steps are performed by an operations administrator, not by a developer.
 Developers should never have copies of production key files. See [Security](security.html).
@@ -700,8 +723,8 @@ SymmetricEncryption.load!("config/symmetric-encryption.yml", "production")
 
 Two environment variables override the defaults, in Rails and out of it:
 
-* `SYMMETRIC_ENCRYPTION_CONFIG` — path to the configuration file.
-* `SYMMETRIC_ENCRYPTION_ENV` — which environment entry to load. Useful when several deployments run
+* `SYMMETRIC_ENCRYPTION_CONFIG`: path to the configuration file.
+* `SYMMETRIC_ENCRYPTION_ENV`: which environment entry to load. Useful when several deployments run
   with `RAILS_ENV=production` but each needs its own key.
 
 ## Keystores
@@ -722,7 +745,9 @@ Generated:
 config/symmetric-encryption.yml
 
 ~/.symmetric-encryption/my_app_preprod_v1.encrypted_key
+~/.symmetric-encryption/my_app_preprod_v1.kekek
 ~/.symmetric-encryption/my_app_production_v1.encrypted_key
+~/.symmetric-encryption/my_app_production_v1.kekek
 ~~~
 
 If you generated the keys on a development machine, edit `symmetric-encryption.yml` so that
@@ -746,20 +771,27 @@ verifies against those instead of the defaults:
 ~~~yaml
 production:
   ciphers:
-    - key_filename: /etc/keys/my_app_production_v1.encrypted_key
+    - keystore: :file
+      cipher_name: aes-256-gcm
+      version: 1
+      key_filename: /etc/keys/my_app_production_v1.encrypted_key
       permissions: "0644"
       owner: root
       group: root
-      iv: aFhScC9maXNHTFhBaFZjS3M=
+      iv: !binary |-
+        4cCxcivqo9F5dCl1
       key_encrypting_key:
-        encrypted_key: TWpBeE9UQXhNRE10TWpFNU1UUTVMVGM9
-        iv: WVRJNU1UUTVMVGM1TFRJd01UZz0=
+        encrypted_key: !binary |-
+          TRZV1OkcRWn4E7uye5/CIjAb9OUVgNBKAtiNRN1KHW2n5j+uT6DZy7N9MtAdWSpW
+        iv: !binary |-
+          qcDqBpvUNAumJRC5
         key_encrypting_key:
           key_filename: /etc/keys/my_app_production_v1.kekek
           permissions: "0644"
           owner: root
           group: root
-          iv: TVRrMk1UUTVMVGM1TFRJd01UZz0=
+          iv: !binary |-
+            DJVP3aLFeaelJpbk
 ~~~
 
 Notes:
@@ -805,7 +837,9 @@ Notes:
   ~~~yaml
   production:
     ciphers:
-      - keystore: aws
+      - keystore: :aws
+        cipher_name: aes-256-gcm
+        version: 1
         master_key_alias: alias/symmetric-encryption/my_app/production
         permissions: "0644"
         owner: root
@@ -815,6 +849,8 @@ Notes:
             file_name: /etc/keys/my_app_production_us-east-1_v1.encrypted_key
           - region: us-west-2
             file_name: /etc/keys/my_app_production_us-west-2_v1.encrypted_key
+        iv: !binary |-
+          4cCxcivqo9F5dCl1
   ~~~
 
   One entry covers every region, since those key files are all created the same way.
@@ -930,8 +966,9 @@ instructions for
 
 **Environment variables:**
 
-* `GOOGLE_CLOUD_PROJECT` — required, your GCP project id.
-* `GOOGLE_CLOUD_LOCATION` — optional, defaults to `global`.
+* `GOOGLE_CLOUD_PROJECT`: required, your GCP project id.
+* `GOOGLE_CLOUD_KEYFILE`: required, the path to the service account's credentials file.
+* `GOOGLE_CLOUD_LOCATION`: optional, defaults to `global`.
 
 **Generate:**
 
@@ -1000,13 +1037,13 @@ truncated key is a *different* key, and nothing already encrypted can be read wi
 
 Options that can be set on any cipher entry:
 
-* `cipher_name` — the OpenSSL cipher. `symmetric-encryption --generate` writes `aes-256-gcm`.
+* `cipher_name`: the OpenSSL cipher. `symmetric-encryption --generate` writes `aes-256-gcm`.
   Defaults to `aes-256-cbc` when a cipher entry leaves it out, so that a configuration written
   before v5 still reads the data it encrypted. See [Security](security.html).
-* `version` — 0 to 255. Identifies this key in the header of every value it encrypts.
-* `always_add_header` — whether to add the header when nothing else requires it. Default: `true`, and
+* `version`: 0 to 255. Identifies this key in the header of every value it encrypts.
+* `always_add_header`: whether to add the header when nothing else requires it. Default: `true`, and
   strongly recommended, since it is what makes key rotation work.
-* `encoding` — how the binary result is encoded. One of `base64strict` (default), `base64`,
+* `encoding`: how the binary result is encoded. One of `base64strict` (default), `base64`,
   `base64urlsafe`, `base16`, `none`.
 
 Every cipher in one configuration file has to use an encoding the others can read, since a value is
@@ -1059,7 +1096,9 @@ end
 ~~~
 
 Encryption also makes values longer: base64 expands by a third, plus a header of 6 bytes, plus the
-initialization vector when one is stored. Size the column accordingly.
+initialization vector when one is stored. Under `aes-256-gcm` the header is always 38 bytes,
+since it also holds the auth tag. Size the column accordingly. See
+[Size](api.html#size).
 
 ### Options
 
@@ -1072,12 +1111,12 @@ class Person < ActiveRecord::Base
 end
 ~~~
 
-* `type:` — what the attribute returns in Ruby. See the table in the [Guide](guide.html#step-4-choose-the-type).
+* `type:`: what the attribute returns in Ruby. See the table in the [Guide](guide.html#step-4-choose-the-type).
   Default: `:string`
-* `random_iv:` — a new random initialization vector on every write. Default: `true`. Set to `false`
+* `random_iv:`: a new random initialization vector on every write. Default: `true`. Set to `false`
   only when the column must be searchable.
-* `compress:` — compress before encrypting. Worth it only for large values. Default: `false`
-* `version:` — encrypt with a specific configured cipher rather than the primary one. Default: the
+* `compress:`: compress before encrypting. Worth it only for large values. Default: `false`
+* `version:`: encrypt with a specific configured cipher rather than the primary one. Default: the
   primary cipher.
 
 ## Type casting
@@ -1095,8 +1134,8 @@ This is deliberate: an encrypted attribute should be indistinguishable from an u
 from the encryption. It also means the surprising parts of Active Record casting are inherited:
 
 * A blank string becomes `nil` for every type other than `:string`.
-* A value that cannot be cast is **not rejected**. It becomes `0` for `:integer` and `:float`, `nil`
-  for `:date`, `:datetime` and `:time`, and `true` for `:boolean`.
+* A value that cannot be cast is **not rejected**. It becomes `0` for `:integer`, `0.0` for `:float`
+  and `:decimal`, `nil` for `:date`, `:datetime` and `:time`, and `true` for `:boolean`.
 
 Casting never raises. Reject bad input with a validation, exactly as for any other attribute:
 
@@ -1235,7 +1274,7 @@ class Person < ActiveRecord::Base
 end
 
 Person.create!(age: 2019)
-# => PG::InvalidTextRepresentation: ERROR: invalid input syntax for integer: "QEVuQwJAEABHjHWXKblm..."
+# => PG::InvalidTextRepresentation: ERROR: invalid input syntax for integer: "QEVuQwFIDADao2Q+6Oxl..."
 ~~~
 
 MySQL raises a similar error in strict mode, and quietly stores a zero when it is not. SQLite accepts
@@ -1244,7 +1283,10 @@ report this.
 
 Changing the column type to `string` is not enough on its own: the values already in the column are
 unencrypted, and reading one back through the encrypted attribute raises
-`OpenSSL::Cipher::CipherError`. Encrypt them as part of the migration:
+`OpenSSL::Cipher::CipherError`, or `SymmetricEncryption::CipherError` under `aes-256-gcm`, which
+finds no header. A single digit does not even raise: it is too short to decode as base64,
+and reads back as an empty string, even for an attribute declared with `type: :integer`. Encrypt
+them as part of the migration:
 
 ~~~ruby
 class EncryptPersonAge < ActiveRecord::Migration[8.0]
@@ -1285,7 +1327,7 @@ end
 
 organisation.requests.count
 # SELECT COUNT(*) FROM "requests" WHERE "requests"."organisation_id" = $1
-#   [["organisation_id", "QEVuQwJAEAADf7A6+JiS1XNImGA6PldIrRSddbiZiz1NiSxw2KikLA=="]]
+#   [["organisation_id", "QEVuQwFIDAD72dJtpXi835Yg7VcQAKhAu7h/TOe+fn8eBKzmLiL+0w=="]]
 ~~~
 
 Against the `integer` column a foreign key normally has, PostgreSQL rejects that value with
@@ -1475,7 +1517,7 @@ MongoDB holds only the encrypted value:
 ~~~javascript
 {
   "name" : "Jack",
-  "encrypted_bank_account_number" : "QEVuQwJAEACOYREfF1cAXU0B8Xre7bISBCV415agBWeiX6cF1boT2g=="
+  "encrypted_bank_account_number" : "QEVuQwFIDAAZSD6syc7T0pYRWEAQADyR2dDWUUJrOTnyWMR8ozQo/EQK0g=="
 }
 ~~~
 
@@ -1508,12 +1550,12 @@ class User
 end
 ~~~
 
-* `type:` — what the decrypted value is coerced to. See the table in the
+* `type:`: what the decrypted value is coerced to. See the table in the
   [Guide](guide.html#step-4-choose-the-type). Default: `:string`
-* `random_iv:` — a new random initialization vector on every write. Default: `false`
-* `compress:` — compress before encrypting. Worth it only for large values. Default: `false`
-* `version:` — encrypt with a specific configured cipher rather than the primary one.
-* `decrypt_as:` — the name to give the generated accessors.
+* `random_iv:`: a new random initialization vector on every write. Default: `false`
+* `compress:`: compress before encrypting. Worth it only for large values. Default: `false`
+* `version:`: encrypt with a specific configured cipher rather than the primary one.
+* `decrypt_as:`: the name to give the generated accessors.
 
 Note that `random_iv` defaults to **`false`** here, the opposite of the Active Record attribute type.
 Turn it on for any field you do not query:
@@ -1943,16 +1985,20 @@ worthwhile.
 
 ## Reading files encrypted without a header
 
-Files written by other tools, or by `Writer` with `header: false`, carry no version information.
-Supply the cipher version explicitly when reading them:
+Files written by other tools, or by `Writer` with `header: false, random_key: false,
+random_iv: false, compress: false` and an unauthenticated cipher, carry no version information.
+`header: false` on its own leaves the header in place, since a random key or iv, or compression,
+cannot be read back without one, and `Writer.open`, `.write` and `.encrypt` compress by default. Supply the cipher version explicitly when reading them:
 
 ~~~ruby
 SymmetricEncryption::Reader.read("legacy.enc", version: 0)
 ~~~
 
-Symmetric Encryption never guesses which cipher to use. Decrypting with the wrong key can appear
-to succeed and return meaningless data, so a file with no header and no `version` uses the
-current primary cipher and fails loudly if that is not the one it was encrypted with.
+Symmetric Encryption never guesses which cipher to use, so a file with no header and no
+`version` is read with the current primary cipher. If that is not the cipher it was encrypted
+with, an `aes-256-cbc` primary usually raises an error, but can appear to succeed and return
+meaningless data instead. An authenticated primary cipher refuses a file with no header at
+all.
 
 ## Next steps
 
@@ -2163,8 +2209,11 @@ is being used to encrypt new values.
 The active key is the first key in the list in `symmetric-encryption.yml`. Other keys are only used to decrypt
 values that were encrypted with those keys.
 
-Encryption keys are secured (encrypted) using a Key Encryption Key (RSA Private key). New keys are secured using the
-same Key Encryption Key, so that multiple encryption keys can be secured at the same time.
+Outside development and test, which hold their key in the configuration file, the key that encrypts data is
+never stored in the clear. With the file keystore, every new key comes with key encrypting
+keys of its own, and is written to two new key files, `.encrypted_key` and `.kekek`, next to the current ones. With
+AWS KMS or Google Cloud KMS, the new key is encrypted by the master key held in the cloud. See
+[Configuration](configuration.html#keystores).
 
 
 ## Recommended steps
@@ -2173,7 +2222,7 @@ Below are the recommended steps to perform "hot" key rotation, so that the encry
 requiring system downtime or maintenance window.
 
 The steps can be reduced if they are being performed during a maintenance window. In this case do not supply
-the `--deploy` option below so that new key will be active immediately, and skip step 4 below.
+the `--rolling-deploy` option below so that the new key is active immediately, and skip step 4 below.
 
 ## Step 1: Add the new key as secondary key
 
@@ -2186,8 +2235,7 @@ To avoid this race-condition add the new key as the second key in the configurat
 file. That way it will continue decrypting using the current key, but can also
 decrypt with the new key during the rolling deploy.
 
-For example, with Symmetric Encryption v4, use the command line interface to update the config file 
-and generate the new keys:
+Use the command line interface to update the config file and generate the new keys:
 
     symmetric-encryption --rotate-keys --rolling-deploy  --app-name my_app
 
@@ -2220,12 +2268,14 @@ version, which gives it a header:
 
 `--re-encrypt`, in Step 2, finds only values that already have a header, so it does not cover these.
 
-Copy the key file to every server in that particular environment that runs the application or uses Symmetric Encryption.
+Copy the new key files to every server in that particular environment that runs the application or uses Symmetric
+Encryption. With the file keystore there are two for each environment, the `.encrypted_key` file and the `.kekek`
+file, and both are needed.
 
 If the keys for multiple environments are generated above, then move the relevant key files to the servers for that environment.
 
 New key files are written alongside the current ones, wherever the configuration file says they are. Supply
-`--key-path` to write them somewhere else. By default the key files are located in `/etc/symmetric-encryption`.
+`--key-path` to write them somewhere else.
 
     
 ## Step 2: Re-encrypt all passwords in the source repository
@@ -2236,11 +2286,11 @@ other encrypted values.
 
 Since the new key is the secondary key, its version must be supplied when re-encrypting.
 
-For example, with Symmetric Encryption v4, re-encrypt yaml files:
+For example, to re-encrypt yaml files:
 
-    symmetric-encryption --re-encrypt --key-version 5
+    symmetric-encryption --re-encrypt --key-version 2
     
-Where key-version `5` above must be the version of the new key generated above.
+Where key-version `2` above must be the version of the new key generated above.
 
 Note:
 * Since the keys for each environment are different, the above step must be run in each
@@ -2270,38 +2320,83 @@ Restart the application so that it will encrypt using the new encryption key.
 For PCI Compliance it is necessary to re-encrypt old data with the new key and
 then to destroy the old key so that it cannot be used again.
 
-The sister project [RocketJob](https://rocketjob.reidmorrison.com) comes with a batch job to re-encrypt
-all the data in a relational database for you. Uses multiple workers concurrently to spread the load, 
-and is capable of re-encrypting terabytes of data. With built-in throttling mechanisms to allow
-re-encryption to continue while live traffic is being processed.
-
-To kick off the re-encryption job, run this from the console or via a migration:
+Re-encrypt the attributes of each model by reading each row and writing its values back through
+the model, once the new key is active:
 
 ~~~ruby
-RocketJob::Jobs::ReEncrypt::RelationalJob.start
-~~~
-    
-A job is created for every database table that contains a column starting with `encrypted_`.
-The job is throttled in 2 ways:
-* Only one job instance is permitted to run at a time.
-* For each job at most 100 workers will work on that table at a time.
+Person.unscoped.in_batches do |batch|
+  batch.ids.each do |id|
+    Person.transaction do
+      person = Person.unscoped.lock.find_by(id: id)
+      next unless person # Deleted since its id was read
 
-Both of the above throttle are configurable and can be tuned for your environment,
-by modifying the values below:
+      Person.unscoped.where(id: id).update_all(ssn: person.ssn, email: person.email)
+    end
+  end
+end
+~~~
+
+* `update_all` writes every value it is given, whether or not it has changed, and each attribute
+  encrypts it with the active key and with the options it was declared with, so an attribute
+  declared with `random_iv: false` can still be queried afterwards and a compressed one stays
+  compressed. It skips validations, callbacks and `updated_at`. A plain `save` does not
+  re-encrypt anything, since it only writes the attributes that have changed.
+* Each row is read again, locked, in the transaction that writes it back. Otherwise a change that
+  the application saves while the loop runs could be overwritten with the value read before it.
+  `with_lock` would do the same, but raises for a record that an `after_initialize` callback has
+  changed.
+* `unscoped` takes in the rows that a `default_scope` hides, such as soft deleted ones, including
+  one declared with `all_queries: true`. Left on the old key, they become unreadable once it is
+  destroyed.
+* List every encrypted attribute of every model. An attribute declared with `version:` keeps
+  encrypting with that version, so it stays on the old key until its declaration names the new one.
+
+Before removing the old key in Step 7, check that nothing is still encrypted with it. Read the
+columns as they are stored, a batch at a time, since reading them through the model would decrypt
+them:
 
 ~~~ruby
-RocketJob::Jobs::ReEncrypt::RelationalJob.throttle_running_jobs   = 1
-RocketJob::Jobs::ReEncrypt::RelationalJob.throttle_running_slices = 100
+# 2 is the new key's version.
+%w[ssn email].each do |column|
+  left = 0
+  Person.unscoped.in_batches do |batch|
+    Person.connection.select_values(batch.select(column).to_sql).each do |value|
+      next if value.nil? || value.empty?
+
+      left += 1 unless SymmetricEncryption.header(value)&.version == 2
+    end
+  end
+  puts "people.#{column}: #{left} values not yet encrypted with the new key"
+end
 ~~~
 
-Custom throttles can be added to the jobs, for example to throttle based on database slave delay, etc.
+**An attribute that is queried only finds what has been re-encrypted.** The value that `where`
+looks up is encrypted with the active key, so between activating the new key in Step 4 and
+re-encrypting, `where(email: "...")` misses every value still encrypted with the old one.
+Re-encrypt the attributes declared with `random_iv: false` straight after activating the key. A
+lookup that cannot miss anything in the meantime can search for the value as each key encrypts it,
+in SQL of its own, since `where` with a Hash would encrypt the values a second time. Pass the
+value as the attribute would cast it, and the attribute's own `type:` and `compress:` if it
+declares them:
+
+~~~ruby
+# 2 is the new key's version, and 1 the old key's.
+encrypted = [2, 1].map { |version| SymmetricEncryption.encrypt(email, random_iv: false, version: version) }
+Person.where("email IN (?)", encrypted)
+~~~
+
+The sister project [RocketJob](https://rocketjob.reidmorrison.com) has a batch job that re-encrypts a
+whole relational database across many workers, `RocketJob::Jobs::ReEncrypt::RelationalJob`. It only
+finds columns whose names start with `encrypted_`, which is how the `attr_encrypted` of earlier
+versions named them, so it does not see attributes declared with the `:encrypted` type, whose
+column has the attribute's own name.
 
 ## Step 6: Re-encrypting Files
 
 Remember to re-encrypt any files on disk that were encrypted with Symmetric Encryption
 if they need to be kept after the old encryption key has been destroyed.
 
-For example, with Symmetric Encryption v4, re-encrypt files:
+For example, to re-encrypt files:
 
     symmetric-encryption --re-encrypt "/export/**/*"
     
@@ -2323,6 +2418,7 @@ then re-encrypt that data too.
 Once sufficient time has passed and you are 100% certain that there is no data
 around that is still encrypted with the old key, wipe the old key from all the production
 servers.
+
 ## Using more than one key at a time
 
 The same versioning that makes rotation work also makes it possible to encrypt different data with
@@ -2401,7 +2497,7 @@ class Customer < ActiveRecord::Base
     @cipher ||= SymmetricEncryption::Cipher.new(
       key:         encryption_key,
       cipher_name: "aes-256-gcm",
-      version:     1
+      version:     200
     )
   end
 end
@@ -2414,7 +2510,13 @@ end
 Everything encrypted or decrypted inside the block uses that customer's key: Active Record
 attributes, Mongoid fields, files and streams alike. Data encrypted with the configured ciphers
 is still readable inside the block, so a customer key does not cut the application off from
-everything else it encrypted.
+everything else it encrypted, with two exceptions. A value with no header is decrypted with the
+customer's key, unless a `version:` or a `select_cipher` block names another. Only a cipher that
+is not authenticated, such as `aes-256-cbc`, writes one, when it encrypts without a random
+initialization vector or compression, and either under `always_add_header: false` or when asked
+for `header: false`.
+And every value is decoded with the customer cipher's `encoding` before its header is read, so
+the values the configured ciphers wrote have to be in an encoding it can decode.
 
 In a Rails application the natural place for it is around the request:
 
@@ -2431,7 +2533,12 @@ end
 ~~~
 
 Because the key is chosen by what is in scope rather than by what is in the data, versions no
-longer have to be unique across customers. Two customers can both use version 1.
+longer have to be unique across customers. Two customers can both use version 200.
+
+They do have to differ from the versions of the ciphers in `symmetric-encryption.yml`. Inside the
+block a version is looked up among the block's ciphers first, so a customer key that shares a
+version with a configured cipher is used to decrypt the data that the configured cipher encrypted.
+Keep the two apart, here by starting customer keys at 200.
 
 #### Use an authenticated cipher
 
@@ -2455,7 +2562,10 @@ See [Security](security.html).
 #### Rotating a customer's key
 
 Supply the previous key so that data encrypted with it is still readable while new data is
-encrypted with the new one:
+encrypted with the new one. Give the new key a version of its own, such as 201 after 200: a value
+is decrypted by the first of the block's ciphers with the version in its header, so if both keys
+had the same version, data encrypted with the old key would be decrypted with the new one, and
+fail.
 
 ~~~ruby
 SymmetricEncryption.with_cipher(customer.cipher, secondary_ciphers: [customer.previous_cipher]) do
@@ -2512,19 +2622,31 @@ who can write to the encrypted value can change it, and the value that comes bac
 
 An authenticated cipher, `aes-256-gcm`, produces an auth tag along with the encrypted data. The
 tag is checked when the value is decrypted, and decryption fails if anything at all has changed.
+It is chosen by the `cipher_name` of a cipher entry, whichever keystore holds its key:
 
 ~~~yaml
 production:
   ciphers:
-    - key_filename:       /etc/symmetric-encryption/production_v2.key
-      cipher_name:        aes-256-gcm
-      version:            2
-      encoding:           :base64strict
-      always_add_header:  true
+  - keystore: :file
+    cipher_name: aes-256-gcm
+    version: 2
+    key_filename: "/home/deploy/.symmetric-encryption/my_app_production_v2.encrypted_key"
+    iv: !binary |-
+      8grdvwteP4dqJ3hf
+    key_encrypting_key:
+      encrypted_key: !binary |-
+        uNk0OGKv6pCBFI8nIjvsJ3TY4YuIPIzcmd7BKwQm7r0Zo/+HE3ADjYPXVBOlgtwJ
+      iv: !binary |-
+        ow0EZR31zOQqZzOV
       key_encrypting_key:
-        aws:
-          master_key_alias: alias/symmetric-encryption/production
+        key_filename: "/home/deploy/.symmetric-encryption/my_app_production_v2.kekek"
+        iv: !binary |-
+          55s1irP/Ryyuf/Q/
 ~~~
+
+`symmetric-encryption --generate` writes an entry like this one for every environment, and
+`symmetric-encryption --rotate-keys --cipher-name aes-256-gcm` adds one to an existing
+configuration. See [Key Rotation](key_rotation.html).
 
 Nothing else changes. `SymmetricEncryption.encrypt` and `attribute :ssn, :encrypted` behave
 exactly as before:
@@ -2581,11 +2703,22 @@ secondary. Re-encrypt the older data with the authenticated cipher, see
 [Key rotation](key_rotation.html), and then remove the `aes-256-cbc` cipher from the
 configuration.
 
-## Encrypted values are always larger
+## How much larger encrypted values are
 
 An authenticated value always carries a header, whatever `always_add_header` is set to, because
-that is where the auth tag lives. Expect roughly 30 bytes more per value than `aes-256-cbc` with
-no header: 6 bytes of header, 2 + 12 bytes of initialization vector, and 2 + 16 bytes of auth tag.
+that is where the auth tag lives. The header is 38 bytes: 6 bytes of header, 2 + 12 bytes of
+initialization vector, and 2 + 16 bytes of auth tag. The encrypted data is the same length as the
+data, with no padding.
+
+Compared with `aes-256-cbc` that comes to:
+
+| An `aes-256-cbc` value | An `aes-256-gcm` value is |
+|---|---|
+| With a random initialization vector, the default for an encrypted Active Record attribute | 2 bytes smaller to 13 bytes larger |
+| With a header but no random initialization vector | 16 to 31 bytes larger |
+| With no header | 22 to 37 bytes larger |
+
+Base64 encoding adds a third to each of those.
 
 ## Values that have to be queried
 
@@ -2597,8 +2730,11 @@ class User < ActiveRecord::Base
   attribute :api_key, :encrypted, random_iv: false
 end
 
-User.where(api_key: SymmetricEncryption.encrypt("secret", random_iv: false))
+User.where(api_key: "secret")
 ~~~
+
+The attribute encrypts the value it is given to look up, so pass `where` the plain value. Encrypting
+it first would encrypt it twice, and find nothing.
 
 This works with `aes-256-gcm`, but it does not work the way it does for `aes-256-cbc`. Re-using
 one initialization vector across different values is far more damaging for an authenticated
@@ -2608,7 +2744,9 @@ after any compression, rather than taken from the configuration. The same value 
 to the same result, which is what makes the query work, and two different values never share an
 initialization vector.
 
-A configured `iv:` is therefore ignored by an authenticated cipher. Every value gets its own.
+A configured `iv:` is therefore ignored by an authenticated cipher. Every value gets its own. The
+configured one still has to be 12 bytes long, since every `iv` is checked when the configuration
+is loaded.
 
 A compressed value only encrypts to the same result while zlib compresses it to the same bytes,
 with `aes-256-cbc` as much as with `aes-256-gcm`. A host whose zlib differs, such as one built on
@@ -2882,7 +3020,7 @@ the required fields, or that the entire file is unreadable (not plain text)
 the request parameters written to the Rails logs.
 * Include `SymmetricEncryption::ActiveRecord::ExcludeFromJson` in a model to keep its encrypted
 attributes out of `as_json`, and therefore out of any API response rendered from the model.
-* See the [Frameworks Guide](rails.html) for both.
+* See [Rails](rails.html) for both.
 * Anywhere else that a decrypted value is written out is outside the scope of Symmetric Encryption.
     * Use features built into Rails to filter logged PII fields.
 
@@ -2894,12 +3032,23 @@ Review the `production` environment setting in the file `symmetric-encryption.ym
 * `ciphers` is the list of encryption keys active in that environment.
   * The first item in the list is the key being used to encrypt data.
   * Subsequent items, each with their own version number, are used to decrypt older data.
-  * `key_encrypting_key` is the `key-encrypting key`.
-    * Usually a 2048 bit RSA private key.
-* `key_filename` is the file name of the `data-encrypting key`.
-  * This file was encrypted using the RSA public key contained in the `key-encrypting key` above. 
-* `cipher_name` is the encryption algorithm and block cipher in use.
-  * For example: `aes-256-cbc`, specifies AES 256 bit encryption and uses the CBC block cipher.
+  * `key_encrypting_key` is the `key-encrypting key`. It uses the same cipher as the
+    `data-encrypting key`. Where it is held depends on the keystore:
+    * The file keystore holds it in the configuration file encrypted with a third key, which is in
+      the `.kekek` file that its own `key_filename` names.
+    * The environment and Heroku keystores, and an `encrypted_key` held in the configuration file
+      itself, hold it in the configuration file unencrypted, as its `key` and `iv`. Anyone who can
+      read the configuration file has the `key-encrypting key`, so protect the file as key
+      material.
+    * The AWS KMS and Google Cloud KMS keystores have no `key_encrypting_key` entry. The
+      `key-encrypting key` is the master key, which never leaves the cloud.
+    * A configuration written before v4 can still name a `private_rsa_key`, an RSA
+      `key-encrypting key`.
+* `key_filename` is the file name of the `data-encrypting key`, for the file keystore.
+  * This file was encrypted using the `key-encrypting key` above.
+* `cipher_name` is the encryption algorithm and mode in use.
+  * For example: `aes-256-gcm` specifies AES 256 bit encryption in GCM mode, which also detects any
+    change to the encrypted data.
 * `encoding` specifies how the encrypted data is encoded into a text form for storage.
   * For example:  `base64strict` specifies Base 64 encoding without the trailing newline.
   
@@ -2917,8 +3066,8 @@ does _not_ also have access to the `key-encrypting key`.
 
 3.5.3a
 
-* The `key-encrypting key` uses RSA 2048 bit encryption and therefore exceeds the strength
-  of the `data-encrypting key`.
+* The `key-encrypting key` uses the same cipher and key length as the `data-encrypting key`, so it
+  is at least as strong. With AWS KMS or Google Cloud KMS it is the master key held there.
 * The `data-encrypting key` is always encrypted with the `key-encrypting key`.
 * The `data-encrypting key` must be placed on the system directly by a system administrator
   and must _not_ be included in the source code, or the source control repository.
@@ -2930,8 +3079,8 @@ does _not_ also have access to the `key-encrypting key`.
 
 3.5.3c
 
-* The `key-encrypting key` uses RSA 2048 bit encryption and therefore exceeds the strength
-  of the `data-encrypting key`.
+* The `key-encrypting key` uses the same cipher and key length as the `data-encrypting key`, so it
+  is at least as strong. With AWS KMS or Google Cloud KMS it is the master key held there.
 * The `data-encrypting key` is always encrypted with the `key-encrypting key`.
 * The `data-encrypting key` must be placed on the system directly by a system administrator
   and must _not_ be included in the source code, or the source control repository.
@@ -3085,8 +3234,14 @@ in front of the current one by hand, with a higher `version`.
 
 Three things to know before switching:
 
-* Encrypted values grow by roughly 30 bytes, since an authenticated value always carries a header
-  and a 16 byte auth tag. Check any column whose length is tight.
+* Encrypted values can grow. An authenticated value always carries a 38 byte header, which holds a
+  12 byte initialization vector and a 16 byte auth tag, and its data is not padded. Compared with an
+  `aes-256-cbc` value that has a random initialization vector, which is what an encrypted Active
+  Record attribute writes by default, it is between 2 bytes smaller and 13 bytes larger, up to 20
+  more base64 characters. Compared with one written with `random_iv: false`, which carries a 6 byte
+  header, it is 16 to 31 bytes larger, 20 to 44 more base64 characters. Compared with one that has
+  no header at all, written under `always_add_header: false`, it is 22 to 37 bytes larger, 28 to
+  52 more base64 characters. Check any column whose length is tight.
 * A value encrypted with `random_iv: false`, so that it can be queried, derives its initialization
   vector from the bytes being encrypted rather than using the configured one. The same input still
   encrypts to the same output, so lookups keep working.
@@ -3098,7 +3253,7 @@ Three things to know before switching:
 
 It was already unusable under Rails 7, which defines its own conflicting `encrypted_attributes`
 method. Replace each declaration with the equivalent `attribute` declaration. The options are
-unchanged:
+the same, but one default is not, see below:
 
 ~~~ruby
 # Before
@@ -3116,9 +3271,18 @@ end
 
 Data encrypted by `attr_encrypted` is still readable, the encrypted value format is unchanged.
 
-One thing to watch: `attr_encrypted` required the database column to be named `encrypted_name`,
-whereas the attribute type uses a column with the same name as the attribute. Either rename the
-columns in a migration, or declare the attributes against the existing column names.
+**Keep `random_iv: false` on every attribute that is queried.** An `attr_encrypted` declaration
+that left `random_iv:` out printed a warning and encrypted *without* a random initialization
+vector, unless `SymmetricEncryption.randomize_iv` had been turned on, whereas the `:encrypted` type
+uses one unless told otherwise. A value encrypted with a
+random initialization vector is different every time, so after the conversion `where(name: ...)`
+finds nothing. Add `random_iv: false` to the `attribute` declaration of any such attribute that is
+used in a query.
+
+The other thing to watch: `attr_encrypted` required the database column to be named
+`encrypted_name`, whereas the attribute type uses a column with the same name as the attribute.
+Either rename the columns in a migration, or declare the attributes against the existing column
+names.
 
 Removed along with it: `encrypted_attributes`, `encrypted_keys`, `encrypted_columns`,
 `encrypted_attribute?` and `encrypted_column?`.
@@ -3155,8 +3319,13 @@ See [Rails](rails.html#type-casting) for the full casting rules.
 ### Encrypted attributes are filtered from logs
 
 Attributes declared with the `:encrypted` type are added to the model's `filter_attributes` as they
-are declared, so `inspect` and the Rails logs show `[FILTERED]` instead of the decrypted value. This
-is what Active Record's own `encrypts` does.
+are declared, so `inspect` and the Rails logs show `[FILTERED]` instead of the decrypted value. Each
+one is also added to the application's `config.filter_parameters`, as `person.ssn`, so that a value
+submitted for it is filtered out of the request parameters in the logs. This is what Active
+Record's own `encrypts` does.
+
+Anything that reads a decrypted value back out of `inspect` or the logs, including a test that
+asserts on them, sees `[FILTERED]` instead. Reading the attribute is unchanged.
 
 Turn it off before the models are loaded if the previous behaviour is wanted:
 
@@ -3170,6 +3339,81 @@ config.symmetric_encryption.filter_encrypted_attributes = false
 ### Google Cloud KMS requires `google-cloud-kms` v2
 
 Update the dependency if you use that keystore.
+
+### Some configurations are refused when they are loaded
+
+v5 checks three things when the configuration is loaded that v4 left until the cipher concerned
+was used, or never checked at all. An application whose configuration fails one of them stops
+at boot instead of starting, so boot it under v5 in each environment, with that environment's key
+files, before deploying there.
+
+* **A key or iv that is not exactly the length its cipher requires.** v4 left that to OpenSSL,
+  which only looks when the key is used, so it could go unnoticed in a secondary cipher that
+  nothing reads, or in an `iv` that is never used because every value has a random one. Loading
+  now raises an `ArgumentError` naming the cipher and the number of bytes supplied. The usual
+  cause is a `key` or `iv` held in the configuration file as hex or base64 text rather than as
+  binary: see
+  [Supplying the key in the configuration file](configuration.html#supplying-the-key-in-the-configuration-file).
+  An `aes-256-gcm` cipher's `iv` has to be 12 bytes, although it is not used to encrypt data.
+* **Ciphers whose encodings cannot read each other.** A value is decoded with the primary
+  cipher's encoding before its header says which cipher encrypted it, so a secondary cipher with
+  a different encoding could not decrypt anything through `SymmetricEncryption.decrypt`. Only
+  `base64` and `base64strict` can be mixed. Give every cipher in an environment an encoding the
+  others can read.
+* **AWS KMS and Google Cloud KMS key files that other users can read.** Both keystores hold the
+  encrypted data encryption key in a local file, which v4 read without checking. It now has to
+  pass the same check as the file keystore's key file: `0600` or `0400`, and owned by the user
+  running the application. Either fix the file, or say in the configuration what its permissions,
+  owner and group are allowed to be, as described in
+  [Key file permissions and ownership](configuration.html#key-file-permissions-and-ownership).
+
+### `SymmetricEncryption.cipher(version)` raises for an unknown version
+
+It returned `nil` when no cipher had the version asked for, and now raises
+`SymmetricEncryption::CipherError` naming the versions that are available. Code that tested the
+result for `nil` has to rescue the exception instead.
+`SymmetricEncryption::Utils::ReEncryptFiles.new` raises the same exception for an unknown
+`version:`, where it raised `ArgumentError`.
+
+`ReEncryptFiles#process_directory` no longer raises for a file it cannot re-encrypt. It names the
+file, goes on to the rest, and returns the names of the files it could not re-encrypt. A task that
+relied on the exception to stop, before removing the old key for example, has to check what it
+returns.
+
+### Key file permission errors
+
+The constant `SymmetricEncryption::Keystore::File::ALLOWED_PERMISSIONS` has been replaced by
+`SymmetricEncryption::Utils::FileAccess::DEFAULT_PERMISSIONS`, which holds file modes as Integers,
+`0o600`, rather than as strings that included the file type bits, `"100600"`.
+
+The error raised for a key file with the wrong permissions reports the mode alone, `0644`, instead
+of `100644`. A key file with the wrong owner or group is reported in two separate messages, each
+naming what it found and what it expected. Update anything that matches on the old messages.
+
+### `Writer.open` leaves already compressed files uncompressed
+
+Compression has been documented since v4.1 to default to off for file names ending in `.zip`,
+`.gz`, `.gzip` or an Excel extension such as `.xlsx`, whose contents are compressed already, but a
+bug compressed them anyway. They are now left uncompressed. Files
+written before are unaffected and read back as before. Pass `compress: true` to keep compressing
+them.
+
+### Command line changes
+
+* `--cleanup-keys` names the key versions it is about to remove and asks before removing them,
+  unless standard input is not a terminal, as under cron or CI. A script started from a terminal is
+  asked too, so supply `--force` in scripts.
+* `--re-encrypt` no longer stops at the first file it cannot re-encrypt. It names each one with
+  the reason, goes on to the rest, and exits with an error at the end if any failed.
+* `--rotate-keys` now rotates environments whose key is held in AWS KMS or Google Cloud KMS. It
+  used to skip them while reporting that the configuration file had been updated, so check that an
+  earlier rotation of such an environment really happened.
+* `--rotate-keys` and `--rotate-kek` name the environments they rotated, and say so when there was
+  nothing to rotate instead of reporting success.
+* Whenever the rails gem is installed where the command can load it, the command takes the
+  environment from `Rails.env`, as a Rails application does, so `RAILS_ENV` now wins over
+  `RACK_ENV` when both are set. Supply `--env`, or set `SYMMETRIC_ENCRYPTION_ENV`, to name it
+  explicitly.
 
 ## Upgrading to v4
 
@@ -3271,7 +3515,8 @@ Reference for the methods this gem exposes. For a walk through of how to use the
 
 ~~~ruby
 SymmetricEncryption.encrypt(value, random_iv: SymmetricEncryption.randomize_iv?, compress: false,
-                            type: :string, version: nil, header: nil)
+                            type: :string, version: nil,
+                            header: SymmetricEncryption.cipher(version).always_add_header)
 ~~~
 
 Encrypts the supplied value and encodes the result.
@@ -3286,14 +3531,14 @@ returns raw binary. Returns `nil` when the value is `nil`, and `""` when it is a
 | `compress` | Compress before encrypting. Worth it only for large values. Default: `false` |
 | `type` | The type of the value being encrypted. One of `SymmetricEncryption::COERCION_TYPES`. Default: `:string` |
 | `version` | Encrypt with the configured cipher that has this version, rather than the primary one. The version is written into the header, so nothing is needed when decrypting. Default: the primary cipher. |
-| `header` | Whether to add the header. Default: the cipher's `always_add_header`, itself `true`. |
+| `header` | Whether to add the header. Default: the cipher's `always_add_header`, itself `true`. Passing `nil` turns the header off, as `false` does. |
 
 A header is added regardless of `header:` whenever it is needed to decrypt the value again: when
 `random_iv` or `compress` is true, or when the cipher is an authenticated one.
 
 ~~~ruby
 SymmetricEncryption.encrypt("Hello World")
-# => "QEVuQwAANIuPIXv/ii1IP1dF6T0NpQ=="
+# => "QEVuQwFIDAAdKZl6fo6G+hNVjI8QAD125lrvVOg8vZ50gzdBR/Zc4MHh5hKU7U6jEw=="
 
 SymmetricEncryption.encrypt(21, type: :integer)
 SymmetricEncryption.encrypt("Hello World", random_iv: true, compress: true)
@@ -3307,9 +3552,13 @@ An encrypted value is longer than its input. Base64 expands by roughly a third, 
 |---|---|
 | Header only | 6 bytes |
 | With a random IV, `aes-256-cbc` | 24 bytes |
+| Every value, `aes-256-gcm` | 38 bytes |
 
 `random_iv: true` adds 2 bytes for the length plus the initialization vector itself, which is 16
-bytes for `aes-256-cbc`. An encrypted key or cipher name in the header adds more again.
+bytes for `aes-256-cbc`. An `aes-256-gcm` value always carries a 12 byte initialization vector and
+a 16 byte auth tag, each with its 2 byte length, whatever `random_iv` and `header` say, but its
+encrypted data is not padded, whereas `aes-256-cbc` pads it to a multiple of 16 bytes. An
+encrypted key or cipher name in the header adds more again.
 
 ## SymmetricEncryption.decrypt
 
@@ -3328,8 +3577,12 @@ it is an empty string.
 | `version` | Which cipher to decrypt with, for a value that has **no header**. Ignored when the value has one, since the header names its own version. |
 | `type` | The type the value was encrypted as. Must match what was supplied to `encrypt`. Default: `:string` |
 
-Raises `OpenSSL::Cipher::CipherError` when the value cannot be decrypted, and
-`SymmetricEncryption::CipherError` when no configured cipher has the version the header asks for.
+Raises `OpenSSL::Cipher::CipherError` when the value cannot be decrypted, which under an
+authenticated cipher includes a value whose auth tag does not match. Raises
+`SymmetricEncryption::CipherError` when the header cannot be used: it is damaged, it names a
+version that no configured cipher has, or it disagrees with the cipher about authentication, such
+as a value with no header or no auth tag under `aes-256-gcm`, or one with an auth tag under
+`aes-256-cbc`. Rescue both to handle any value that cannot be decrypted, as `try_decrypt` does.
 
 **Decryption never falls back to another cipher when one fails.** Decrypting with the wrong key can
 quietly succeed and return meaningless data, so a failure is reported rather than guessed at.
@@ -3346,7 +3599,7 @@ Intended for configuration files that hold passwords for several environments, w
 environment holds the key for only one of them:
 
 ~~~yaml
-password: <%= SymmetricEncryption.try_decrypt("QEVuQwJAEACOYREfF1cAXU0B...") %>
+password: <%= SymmetricEncryption.try_decrypt("QEVuQwFIDABejQxDgdzufIQI...") %>
 ~~~
 
 The value it returns should not be relied upon, since it is possible to decrypt data with the wrong
@@ -3362,7 +3615,7 @@ Returns whether the value was encrypted by this library, by looking for the head
 attempt to decrypt, so it is cheap and does not need the right key.
 
 ~~~ruby
-SymmetricEncryption.encrypted?("QEVuQwAANIuPIXv/ii1IP1dF6T0NpQ==")
+SymmetricEncryption.encrypted?("QEVuQwFIDAAdKZl6fo6G+hNVjI8QAD125lrvVOg8vZ50gzdBR/Zc4MHh5hKU7U6jEw==")
 # => true
 SymmetricEncryption.encrypted?("Hello World")
 # => false
@@ -3390,7 +3643,14 @@ end
 
 Everything encrypted or decrypted inside the block uses that cipher, including Active Record
 attributes, Mongoid fields, files and streams. The configured ciphers are still searched when
-decrypting, so data encrypted before the block is still readable inside it.
+decrypting, so data encrypted before the block is still readable inside it, as long as the block's
+ciphers have versions of their own. A version is looked up among the block's ciphers first. A
+value with no header is decrypted with the block's cipher unless a `version:` or a
+`select_cipher` block names another. Only a cipher that is not authenticated, such as
+`aes-256-cbc`, writes one, when it encrypts without a random initialization vector or
+compression, and either under `always_add_header: false` or when asked for `header: false`.
+Every value is decoded with the block's cipher's `encoding`, so a value in an encoding it cannot
+decode is not readable inside the block.
 
 Fibers started inside the block, which includes Enumerators, inherit the scope. Threads do not,
 whether they were started inside the block or before it, so handing work to another thread or a

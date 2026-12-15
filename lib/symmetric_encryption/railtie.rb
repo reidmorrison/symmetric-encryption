@@ -24,10 +24,10 @@ module SymmetricEncryption # :nodoc:
     #
     #   development:
     #     ciphers:
-    #       - cipher_name: aes-128-cbc
+    #       - cipher_name: aes-256-gcm
     #         version:     1
-    #         key:         1234567890ABCDEF
-    #         iv:          1234567890ABCDEF
+    #         key:         1234567890ABCDEF1234567890ABCDEF
+    #         iv:          1234567890AB
     #
     # Honors the `SYMMETRIC_ENCRYPTION_CONFIG` and `SYMMETRIC_ENCRYPTION_ENV` environment
     # variables, and does nothing when a cipher has already been set.

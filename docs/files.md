@@ -365,16 +365,20 @@ worthwhile.
 
 ## Reading files encrypted without a header
 
-Files written by other tools, or by `Writer` with `header: false`, carry no version information.
-Supply the cipher version explicitly when reading them:
+Files written by other tools, or by `Writer` with `header: false, random_key: false,
+random_iv: false, compress: false` and an unauthenticated cipher, carry no version information.
+`header: false` on its own leaves the header in place, since a random key or iv, or compression,
+cannot be read back without one, and `Writer.open`, `.write` and `.encrypt` compress by default. Supply the cipher version explicitly when reading them:
 
 ~~~ruby
 SymmetricEncryption::Reader.read("legacy.enc", version: 0)
 ~~~
 
-Symmetric Encryption never guesses which cipher to use. Decrypting with the wrong key can appear
-to succeed and return meaningless data, so a file with no header and no `version` uses the
-current primary cipher and fails loudly if that is not the one it was encrypted with.
+Symmetric Encryption never guesses which cipher to use, so a file with no header and no
+`version` is read with the current primary cipher. If that is not the cipher it was encrypted
+with, an `aes-256-cbc` primary usually raises an error, but can appear to succeed and return
+meaningless data instead. An authenticated primary cipher refuses a file with no header at
+all.
 
 ## Next steps
 

@@ -1,3 +1,5 @@
+require "fileutils"
+
 module SymmetricEncryption
   module Utils
     module Files
