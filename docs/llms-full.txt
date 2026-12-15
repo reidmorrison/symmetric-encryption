@@ -3490,8 +3490,9 @@ its class says what went wrong, rather than which library noticed it. See
 | `RuntimeError`, for a `key_env_var` that is not set, or a Google Cloud KMS keystore without `GOOGLE_CLOUD_PROJECT` or `GOOGLE_CLOUD_KEYFILE` | `SymmetricEncryption::KeystoreError` |
 | The AWS or Google Cloud SDK's own errors, for a KMS that refused or could not be reached when the configuration is loaded | `SymmetricEncryption::KeystoreError`, with the SDK's error as its `cause` |
 | `SymmetricEncryption::ConfigError`, for a key file that is missing or does not have the permissions, owner or group it should | `SymmetricEncryption::KeystoreError`, which is still a `ConfigError` |
-| `ArgumentError`, for a cipher that does not say where its key is, or a `keystore:` that does not exist | `SymmetricEncryption::ConfigError` |
+| `ArgumentError`, for a cipher that does not say where its key is, names a `keystore:` that does not exist, or leaves out a setting that its keystore needs | `SymmetricEncryption::ConfigError` |
 | `Psych::SyntaxError`, or whatever the ERB raised, for a configuration file that cannot be read | `SymmetricEncryption::ConfigError` naming the file, with the original as its `cause` |
+| `NoMethodError`, for a configuration file that is empty | `SymmetricEncryption::ConfigError` naming the file |
 
 **A `rescue OpenSSL::Cipher::CipherError` no longer rescues data that cannot be decrypted.** The error
 propagates instead. Rescue `SymmetricEncryption::DecryptionError` in its place, along with
@@ -3963,7 +3964,7 @@ Every exception that Symmetric Encryption raises itself is a `SymmetricEncryptio
 
 | Exception | Raised when | Who acts |
 |---|---|---|
-| `SymmetricEncryption::ConfigError` | The configuration is wrong, such as a configuration file that cannot be found or whose ERB or YAML cannot be read, a cipher that does not say where its key is, or nothing has been configured yet. | Whoever runs the application: fix the configuration and start it again. |
+| `SymmetricEncryption::ConfigError` | The configuration is wrong, such as a configuration file that cannot be found or whose ERB or YAML cannot be read, a cipher whose configuration does not say how to read its key, or nothing has been configured yet. | Whoever runs the application: fix the configuration and start it again. |
 | `SymmetricEncryption::UnknownVersionError`, a `ConfigError` | No configured cipher has the version that a value or file names in its header, or that was asked for with `version:`. | Whoever runs the application: put the key for that version back as a secondary cipher. |
 | `SymmetricEncryption::KeystoreError`, a `ConfigError` | A keystore cannot supply the key for a cipher: its key file is missing or does not have the permissions or owner it should, its environment variable is not set, the cloud KMS refused or could not be reached, or its key encrypting key cannot decrypt it. | Whoever runs the application: put the key, its file or the access to the KMS right, and start it again. |
 | `SymmetricEncryption::DecryptionError` | The data cannot be decrypted with the cipher that its version selects. It is not encrypted, it has been damaged, cut short or changed, or it was encrypted with another key under the same version. | Whoever owns the data, since no configuration reads it. |

@@ -209,8 +209,9 @@ its class says what went wrong, rather than which library noticed it. See
 | `RuntimeError`, for a `key_env_var` that is not set, or a Google Cloud KMS keystore without `GOOGLE_CLOUD_PROJECT` or `GOOGLE_CLOUD_KEYFILE` | `SymmetricEncryption::KeystoreError` |
 | The AWS or Google Cloud SDK's own errors, for a KMS that refused or could not be reached when the configuration is loaded | `SymmetricEncryption::KeystoreError`, with the SDK's error as its `cause` |
 | `SymmetricEncryption::ConfigError`, for a key file that is missing or does not have the permissions, owner or group it should | `SymmetricEncryption::KeystoreError`, which is still a `ConfigError` |
-| `ArgumentError`, for a cipher that does not say where its key is, or a `keystore:` that does not exist | `SymmetricEncryption::ConfigError` |
+| `ArgumentError`, for a cipher that does not say where its key is, names a `keystore:` that does not exist, or leaves out a setting that its keystore needs | `SymmetricEncryption::ConfigError` |
 | `Psych::SyntaxError`, or whatever the ERB raised, for a configuration file that cannot be read | `SymmetricEncryption::ConfigError` naming the file, with the original as its `cause` |
+| `NoMethodError`, for a configuration file that is empty | `SymmetricEncryption::ConfigError` naming the file |
 
 **A `rescue OpenSSL::Cipher::CipherError` no longer rescues data that cannot be decrypted.** The error
 propagates instead. Rescue `SymmetricEncryption::DecryptionError` in its place, along with

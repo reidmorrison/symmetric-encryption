@@ -287,7 +287,7 @@ Every exception that Symmetric Encryption raises itself is a `SymmetricEncryptio
 
 | Exception | Raised when | Who acts |
 |---|---|---|
-| `SymmetricEncryption::ConfigError` | The configuration is wrong, such as a configuration file that cannot be found or whose ERB or YAML cannot be read, a cipher that does not say where its key is, or nothing has been configured yet. | Whoever runs the application: fix the configuration and start it again. |
+| `SymmetricEncryption::ConfigError` | The configuration is wrong, such as a configuration file that cannot be found or whose ERB or YAML cannot be read, a cipher whose configuration does not say how to read its key, or nothing has been configured yet. | Whoever runs the application: fix the configuration and start it again. |
 | `SymmetricEncryption::UnknownVersionError`, a `ConfigError` | No configured cipher has the version that a value or file names in its header, or that was asked for with `version:`. | Whoever runs the application: put the key for that version back as a secondary cipher. |
 | `SymmetricEncryption::KeystoreError`, a `ConfigError` | A keystore cannot supply the key for a cipher: its key file is missing or does not have the permissions or owner it should, its environment variable is not set, the cloud KMS refused or could not be reached, or its key encrypting key cannot decrypt it. | Whoever runs the application: put the key, its file or the access to the KMS right, and start it again. |
 | `SymmetricEncryption::DecryptionError` | The data cannot be decrypted with the cipher that its version selects. It is not encrypted, it has been damaged, cut short or changed, or it was encrypted with another key under the same version. | Whoever owns the data, since no configuration reads it. |

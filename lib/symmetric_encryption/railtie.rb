@@ -46,7 +46,14 @@ module SymmetricEncryption # :nodoc:
         if File.file?(config_file)
           begin
             ::SymmetricEncryption::Config.load!(file_name: config_file)
-          rescue ArgumentError => e
+          rescue ::SymmetricEncryption::KeystoreError => e
+            # The configuration names the key, which could not be read. New keys could not read the
+            # data that is already encrypted, so this is not the place to suggest generating them.
+            puts "\nSymmetric Encryption not able to read keys."
+            puts "#{e.class.name} #{e.message}"
+            puts "Make the key file, environment variable or KMS that holds the key available to this application.\n\n"
+            raise(e)
+          rescue ArgumentError, ::SymmetricEncryption::ConfigError => e
             puts "\nSymmetric Encryption not able to read keys."
             puts "#{e.class.name} #{e.message}"
             puts "To generate a new config file and key files: symmetric-encryption --generate --app-name #{app_name}\n\n"

@@ -211,8 +211,9 @@ This project adheres to [Semantic Versioning](http://semver.org/).
     the AWS and Google Cloud SDKs' own errors, which are kept as its `cause`. A key file that is
     missing or too open raised `ConfigError` and still does, now as this subclass.
   - `SymmetricEncryption::ConfigError` for a configuration file whose ERB or YAML cannot be read,
-    which raised `Psych::SyntaxError` or whatever the ERB raised, and for a cipher that does not say
-    where its key is or names a keystore that does not exist, which raised `ArgumentError`.
+    which raised `Psych::SyntaxError` or whatever the ERB raised, for one that is empty, which raised
+    `NoMethodError`, and for a cipher that does not say where its key is, names a keystore that does
+    not exist, or leaves out a setting that its keystore needs, which raised `ArgumentError`.
   - `ArgumentError` for a mistake in the arguments a method is called with, such as a `chunk_size`
     that a header cannot record, which raised `SymmetricEncryption::CipherError`.
 

@@ -97,6 +97,24 @@ module SymmetricEncryption
           assert_kind_of Psych::SyntaxError, error.cause
         end
 
+        it "raises a ConfigError naming the file when its ERB is not valid Ruby, without quoting the file" do
+          file_name = "#{the_test_path}/erb_syntax.yml"
+          File.write(file_name, "test:\n  key: SECRET_KEY_IN_THE_FILE\n  iv: <%= ENV.fetch('X' %>\n")
+          error = assert_raises(SymmetricEncryption::ConfigError) { SymmetricEncryption::Config.read_file(file_name) }
+
+          assert_equal "The configuration file #{file_name} could not be read: its ERB is not valid Ruby", error.message
+          assert_nil error.cause
+          refute_includes error.full_message, "SECRET_KEY_IN_THE_FILE"
+        end
+
+        it "raises a ConfigError naming the file when it holds no environments" do
+          file_name = "#{the_test_path}/empty.yml"
+          File.write(file_name, "")
+          error = assert_raises(SymmetricEncryption::ConfigError) { SymmetricEncryption::Config.read_file(file_name) }
+
+          assert_equal "The configuration file #{file_name} does not hold a Hash of environments.", error.message
+        end
+
         it "raises a ConfigError naming the file when it cannot be found" do
           file_name = "#{the_test_path}/missing.yml"
           error     = assert_raises(SymmetricEncryption::ConfigError) { SymmetricEncryption::Config.read_file(file_name) }

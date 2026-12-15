@@ -284,6 +284,15 @@ module SymmetricEncryption
           refute_equal before_kek, config[:production][:ciphers].first[:key_encrypting_key]
         end
 
+        it "names the version of a key that cannot be read" do
+          File.delete(config[:production][:ciphers].first[:key_filename])
+          error = assert_raises(SymmetricEncryption::KeystoreError) do
+            SymmetricEncryption::Keystore.rotate_key_encrypting_keys!(config, app_name: "tester", environments: environments)
+          end
+
+          assert error.message.start_with?("The key for version 1 held by SymmetricEncryption::Keystore::File could not be read: ")
+        end
+
         it "does not add a new key version" do
           SymmetricEncryption::Keystore.rotate_key_encrypting_keys!(config, app_name: "tester", environments: environments)
 
@@ -322,6 +331,13 @@ module SymmetricEncryption
       end
 
       describe ".keystore_for" do
+        it "raises ConfigError for a keystore that does not exist, which only the configuration names" do
+          error = assert_raises(SymmetricEncryption::ConfigError) do
+            SymmetricEncryption::Keystore.keystore_for(keystore: :no_such_keystore)
+          end
+          assert_kind_of ArgumentError, error.cause
+        end
+
         it "uses the supplied keystore" do
           assert_equal SymmetricEncryption::Keystore::Heroku, SymmetricEncryption::Keystore.keystore_for(keystore: :heroku)
         end
@@ -349,7 +365,7 @@ module SymmetricEncryption
         end
 
         it "raises for an unknown keystore" do
-          error = assert_raises(SymmetricEncryption::ConfigError) { SymmetricEncryption::Keystore.constantize_symbol(:no_such_keystore) }
+          error = assert_raises(ArgumentError) { SymmetricEncryption::Keystore.constantize_symbol(:no_such_keystore) }
           assert_includes error.message, "not found"
         end
       end
@@ -560,7 +576,7 @@ module SymmetricEncryption
             assert_kind_of SymmetricEncryption::DecryptionError, error.cause
           end
 
-          it "names the version of a nested key encrypting key that could not be read" do
+          it "names the version and the keystore of a nested key encrypting key that could not be read" do
             config = {
               encrypted_key:      key2.encrypt(stored_key),
               iv:                 stored_iv,
@@ -569,8 +585,26 @@ module SymmetricEncryption
             }
             error = assert_raises(SymmetricEncryption::KeystoreError) { SymmetricEncryption::Keystore.read_key(**config) }
 
-            assert_equal "The Environment Variable #{env_var} must be set with the encrypted encryption key.", error.message
-            assert_nil error.cause
+            assert_equal "The key for version 7 held by SymmetricEncryption::Keystore::Environment could not be read: " \
+                         "The Environment Variable #{env_var} must be set with the encrypted encryption key.",
+                         error.message
+            assert_kind_of SymmetricEncryption::KeystoreError, error.cause
+          end
+
+          it "raises ConfigError for a keystore that does not exist" do
+            config = {keystore: :no_such_keystore, iv: stored_iv, version: 4}
+            error  = assert_raises(SymmetricEncryption::ConfigError) { SymmetricEncryption::Keystore.read_key(**config) }
+
+            assert_includes error.message, "The configuration of the key for version 4 is not valid: Keystore: :no_such_keystore"
+            assert_kind_of SymmetricEncryption::ConfigError, error.cause
+          end
+
+          it "raises ConfigError for a keystore that the configuration leaves out a setting for" do
+            config = {keystore: :file, key_filname: "misspelled.key", iv: stored_iv, version: 4, key_encrypting_key: key2}
+            error  = assert_raises(SymmetricEncryption::ConfigError) { SymmetricEncryption::Keystore.read_key(**config) }
+
+            assert error.message.start_with?("The configuration of the key for version 4 is not valid: ")
+            assert_kind_of ArgumentError, error.cause
           end
 
           it "wraps any other error the keystore runs into, keeping it as the cause" do

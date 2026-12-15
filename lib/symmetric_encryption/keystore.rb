@@ -180,8 +180,8 @@ module SymmetricEncryption
         # key in the config file in the clear, so there is nothing securing it to replace.
         next unless config[:key_encrypting_key]
 
-        version = config.delete(:version) || 1
-        version -= 1
+        current_version = config.delete(:version)
+        version         = (current_version || 1) - 1
 
         always_add_header = config.delete(:always_add_header)
         encoding          = config.delete(:encoding)
@@ -189,7 +189,7 @@ module SymmetricEncryption
         migrate_config!(config)
 
         # The current data encrypting key without any of the key encrypting keys.
-        key            = Keystore.read_key(**config)
+        key            = Keystore.read_key(**config, version: current_version)
         cipher_name    = key.cipher_name
         keystore_class = keystore_for(config)
 
@@ -255,7 +255,8 @@ module SymmetricEncryption
     # which key could not be read, and is kept out of `args`, which is passed on to the keystore.
     #
     # Raises SymmetricEncryption::KeystoreError when a keystore cannot supply its key, and
-    # SymmetricEncryption::ConfigError when the configuration names no keystore it knows.
+    # SymmetricEncryption::ConfigError when the configuration names no keystore it knows, or leaves
+    # out a setting that its keystore needs.
     def self.read_key(iv:, key: nil, key_encrypting_key: nil, cipher_name: "aes-256-cbc", keystore: nil, version: nil, **args)
       if key_encrypting_key.is_a?(Hash)
         # Recurse up the chain returning the parent key_encrypting_key
@@ -263,22 +264,38 @@ module SymmetricEncryption
       end
 
       unless key
-        keystore_class = keystore ? constantize_symbol(keystore) : keystore_for(args)
-        store          = keystore_class.new(key_encrypting_key: key_encrypting_key, **args)
-        key            = read_from(store, version)
+        store = store_for(keystore, version, key_encrypting_key: key_encrypting_key, **args)
+        key   = read_from(store, version)
       end
 
       Key.new(key: key, iv: iv, cipher_name: cipher_name)
     end
 
+    # Returns the keystore that a cipher's configuration, `args`, names in `keystore`, or else the one
+    # that its settings imply.
+    #
+    # Raises SymmetricEncryption::ConfigError naming the version, for a keystore that does not
+    # exist, or that the configuration leaves out a setting for, which the keystore reports as an
+    # ArgumentError, since it is the configuration that is at fault.
+    def self.store_for(keystore, version, **args)
+      keystore_for(keystore: keystore, **args).new(**args)
+    rescue KeystoreError
+      raise
+    rescue ArgumentError, ConfigError => e
+      raise(ConfigError, "The configuration of the key#{" for version #{version}" if version} is not valid: #{e.message}")
+    end
+    private_class_method :store_for
+
     # Returns [String] the key that `store` holds.
     #
-    # Raises SymmetricEncryption::KeystoreError in place of whatever else the keystore ran into,
-    # such as an error from the AWS or Google Cloud SDK, or a key encrypting key that cannot decrypt
-    # the key, naming the version and the keystore, and keeping the original as the cause. A
-    # ConfigError, KeystoreError included, already says what is wrong, and is raised as it is.
+    # Raises SymmetricEncryption::KeystoreError in place of whatever the keystore ran into, such as
+    # an error from the AWS or Google Cloud SDK, a key encrypting key that cannot decrypt the key,
+    # or a KeystoreError of its own, naming the version and the keystore, and keeping the original
+    # as the cause. Any other ConfigError already says what is wrong, and is raised as it is.
     def self.read_from(store, version)
       store.read
+    rescue KeystoreError => e
+      raise(KeystoreError, "#{key_description(store, version)} could not be read: #{e.message}")
     rescue ConfigError
       raise
     rescue DecryptionError
@@ -299,9 +316,18 @@ module SymmetricEncryption
     # Internal use only methods
     #
 
+    # Returns the keystore class that the cipher configuration `config` names, or else the one that
+    # its settings imply.
+    #
+    # Raises SymmetricEncryption::ConfigError when it names a keystore that does not exist, or says
+    # nothing of where its key is.
     def self.keystore_for(config)
       if config[:keystore]
-        constantize_symbol(config[:keystore])
+        begin
+          constantize_symbol(config[:keystore])
+        rescue ArgumentError => e
+          raise(ConfigError, e.message)
+        end
       elsif config[:encrypted_key]
         Keystore::Memory
       elsif config[:key_filename]
@@ -322,7 +348,7 @@ module SymmetricEncryption
       begin
         Object.const_get(klass)
       rescue NameError
-        raise(ConfigError, "Keystore: #{symbol.inspect} not found. Looking for: #{klass}")
+        raise(ArgumentError, "Keystore: #{symbol.inspect} not found. Looking for: #{klass}")
       end
     end
 

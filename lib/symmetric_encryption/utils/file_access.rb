@@ -50,7 +50,7 @@ module SymmetricEncryption
         permissions.first
       end
 
-      # Raises [SymmetricEncryption::ConfigError] when the key file is not what the configuration
+      # Raises [SymmetricEncryption::KeystoreError] when the key file is not what the configuration
       # says it should be. The file has to exist, `File.stat` raises otherwise.
       # Returns true so that callers cannot mistake it for the contents of the file.
       def verify!(file_name) # rubocop:disable Naming/PredicateMethod

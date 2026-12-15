@@ -73,11 +73,20 @@ module SymmetricEncryption
     # Returns [Hash] every environment in the configuration file, after evaluating its ERB.
     #
     # Raises SymmetricEncryption::ConfigError in place of whatever reading the file, its ERB or its
-    # YAML raised, naming the file, and keeping the original as the cause.
+    # YAML raised, naming the file, and keeping the original as the cause. A SyntaxError in the ERB
+    # is neither quoted nor kept, since its message quotes the file, which can hold a key.
     def self.parse_file(file_name)
-      load_yaml(ERB.new(File.new(file_name).read).result)
-    rescue StandardError => e
-      raise(ConfigError, "The configuration file #{file_name} could not be read: #{e.class}: #{e.message}")
+      config =
+        begin
+          load_yaml(ERB.new(File.read(file_name)).result)
+        rescue SyntaxError
+          raise(ConfigError, "The configuration file #{file_name} could not be read: its ERB is not valid Ruby", cause: nil)
+        rescue StandardError, ScriptError => e
+          raise(ConfigError, "The configuration file #{file_name} could not be read: #{e.class}: #{e.message}")
+        end
+      return config if config.is_a?(Hash)
+
+      raise(ConfigError, "The configuration file #{file_name} does not hold a Hash of environments.")
     end
 
     private_class_method :parse_file
