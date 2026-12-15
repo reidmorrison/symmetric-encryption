@@ -415,6 +415,18 @@ class WriterTest < Minitest::Test
         writer.close(false)
       end
 
+      # As IO#write does, and as the reader returns them.
+      {"the configured aes-128-cbc" => {}, "aes-256-gcm" => {cipher_name: "aes-256-gcm"}}.each_pair do |name, args|
+        it "counts bytes rather than characters under #{name}" do
+          stream = StringIO.new
+          writer = SymmetricEncryption::Writer.new(stream, **args)
+
+          assert_equal 6, writer.write("h\u00e9llo")
+          assert_equal 6, writer.size
+          writer.close(false)
+        end
+      end
+
       # JRuby's OpenSSL refuses to be given nothing to encrypt, unlike MRI's.
       it "accepts an empty string" do
         stream = StringIO.new

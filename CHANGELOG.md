@@ -632,7 +632,9 @@ This project adheres to [Semantic Versioning](http://semver.org/).
   Hash it was written as, rather than being rebuilt, and has to be rebuilt by the caller. A value
   written some other way that only `JSON.load` could read now raises `JSON::ParserError`.
 - `Writer#write` returned `data.length` after coercing the value with `to_s`, so writing anything
-  that is not a String raised `NoMethodError`. It now returns the number of bytes written.
+  that is not a String raised `NoMethodError`. It now returns the number of bytes written, as
+  `IO#write` does, and `Writer#size` counts bytes as well. Both counted characters, which differ
+  from bytes for any text outside ASCII.
 - `SymmetricEncryption.encrypted?` returned `false` for correctly encrypted values after the
   primary cipher was replaced, which every `Config.load!` and `SymmetricEncryption.cipher=` does.
   It compared against a module level copy of the magic header, taken from whichever cipher

@@ -332,10 +332,10 @@ module SymmetricEncryption
         # JRuby's OpenSSL refuses to be given nothing to encrypt.
         return 0 if bytes.empty?
 
-        @size += bytes.size
+        @size += bytes.bytesize
         partial = @stream_cipher.update(bytes)
         @ios.write(partial) unless partial.empty?
-        bytes.size
+        bytes.bytesize
       end
     else
       def write(data)
@@ -344,10 +344,10 @@ module SymmetricEncryption
         return authenticated_write(data) if @authenticated
 
         bytes = data.to_s
-        @size += bytes.size
+        @size += bytes.bytesize
         partial = @stream_cipher.update(bytes, @cipher_buffer ||= "".b)
         @ios.write(partial) unless partial.empty?
-        bytes.size
+        bytes.bytesize
       end
     end
 
