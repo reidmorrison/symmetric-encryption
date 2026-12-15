@@ -46,7 +46,9 @@ end
 ~~~
 
 Encryption also makes values longer: base64 expands by a third, plus a header of 6 bytes, plus the
-initialization vector when one is stored. Size the column accordingly.
+initialization vector when one is stored. Under `aes-256-gcm` the header is always 38 bytes,
+since it also holds the auth tag. Size the column accordingly. See
+[Size](api.html#size).
 
 ### Options
 
@@ -59,12 +61,12 @@ class Person < ActiveRecord::Base
 end
 ~~~
 
-* `type:` — what the attribute returns in Ruby. See the table in the [Guide](guide.html#step-4-choose-the-type).
+* `type:`: what the attribute returns in Ruby. See the table in the [Guide](guide.html#step-4-choose-the-type).
   Default: `:string`
-* `random_iv:` — a new random initialization vector on every write. Default: `true`. Set to `false`
+* `random_iv:`: a new random initialization vector on every write. Default: `true`. Set to `false`
   only when the column must be searchable.
-* `compress:` — compress before encrypting. Worth it only for large values. Default: `false`
-* `version:` — encrypt with a specific configured cipher rather than the primary one. Default: the
+* `compress:`: compress before encrypting. Worth it only for large values. Default: `false`
+* `version:`: encrypt with a specific configured cipher rather than the primary one. Default: the
   primary cipher.
 
 ## Type casting
@@ -82,8 +84,8 @@ This is deliberate: an encrypted attribute should be indistinguishable from an u
 from the encryption. It also means the surprising parts of Active Record casting are inherited:
 
 * A blank string becomes `nil` for every type other than `:string`.
-* A value that cannot be cast is **not rejected**. It becomes `0` for `:integer` and `:float`, `nil`
-  for `:date`, `:datetime` and `:time`, and `true` for `:boolean`.
+* A value that cannot be cast is **not rejected**. It becomes `0` for `:integer`, `0.0` for `:float`
+  and `:decimal`, `nil` for `:date`, `:datetime` and `:time`, and `true` for `:boolean`.
 
 Casting never raises. Reject bad input with a validation, exactly as for any other attribute:
 
@@ -231,7 +233,8 @@ report this.
 
 Changing the column type to `string` is not enough on its own: the values already in the column are
 unencrypted, and reading one back through the encrypted attribute raises
-`OpenSSL::Cipher::CipherError`. Encrypt them as part of the migration:
+`OpenSSL::Cipher::CipherError`, or `SymmetricEncryption::CipherError` under `aes-256-gcm`, which
+finds no header. Encrypt them as part of the migration:
 
 ~~~ruby
 class EncryptPersonAge < ActiveRecord::Migration[8.0]

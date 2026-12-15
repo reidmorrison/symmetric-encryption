@@ -27,19 +27,31 @@ who can write to the encrypted value can change it, and the value that comes bac
 
 An authenticated cipher, `aes-256-gcm`, produces an auth tag along with the encrypted data. The
 tag is checked when the value is decrypted, and decryption fails if anything at all has changed.
+It is chosen by the `cipher_name` of a cipher entry, whichever keystore holds its key:
 
 ~~~yaml
 production:
   ciphers:
-    - key_filename:       /etc/symmetric-encryption/production_v2.key
-      cipher_name:        aes-256-gcm
-      version:            2
-      encoding:           :base64strict
-      always_add_header:  true
+  - keystore: :file
+    cipher_name: aes-256-gcm
+    version: 2
+    key_filename: "/home/deploy/.symmetric-encryption/my_app_production_v2.encrypted_key"
+    iv: !binary |-
+      8grdvwteP4dqJ3hf
+    key_encrypting_key:
+      encrypted_key: !binary |-
+        uNk0OGKv6pCBFI8nIjvsJ3TY4YuIPIzcmd7BKwQm7r0Zo/+HE3ADjYPXVBOlgtwJ
+      iv: !binary |-
+        ow0EZR31zOQqZzOV
       key_encrypting_key:
-        aws:
-          master_key_alias: alias/symmetric-encryption/production
+        key_filename: "/home/deploy/.symmetric-encryption/my_app_production_v2.kekek"
+        iv: !binary |-
+          55s1irP/Ryyuf/Q/
 ~~~
+
+`symmetric-encryption --generate` writes an entry like this one for every environment, and
+`symmetric-encryption --rotate-keys --cipher-name aes-256-gcm` adds one to an existing
+configuration. See [Key Rotation](key_rotation.html).
 
 Nothing else changes. `SymmetricEncryption.encrypt` and `attribute :ssn, :encrypted` behave
 exactly as before:
@@ -99,8 +111,19 @@ configuration.
 ## Encrypted values are always larger
 
 An authenticated value always carries a header, whatever `always_add_header` is set to, because
-that is where the auth tag lives. Expect roughly 30 bytes more per value than `aes-256-cbc` with
-no header: 6 bytes of header, 2 + 12 bytes of initialization vector, and 2 + 16 bytes of auth tag.
+that is where the auth tag lives. The header is 38 bytes: 6 bytes of header, 2 + 12 bytes of
+initialization vector, and 2 + 16 bytes of auth tag. The encrypted data is the same length as the
+data, with no padding.
+
+Compared with `aes-256-cbc` that comes to:
+
+| An `aes-256-cbc` value | An `aes-256-gcm` value is |
+|---|---|
+| With a random initialization vector, the default for an encrypted Active Record attribute | 2 bytes smaller to 13 bytes larger |
+| With a header but no random initialization vector | 16 to 31 bytes larger |
+| With no header | 22 to 37 bytes larger |
+
+Base64 encoding adds a third to each of those.
 
 ## Values that have to be queried
 
@@ -112,8 +135,11 @@ class User < ActiveRecord::Base
   attribute :api_key, :encrypted, random_iv: false
 end
 
-User.where(api_key: SymmetricEncryption.encrypt("secret", random_iv: false))
+User.where(api_key: "secret")
 ~~~
+
+The attribute encrypts the value it is given to look up, so pass `where` the plain value. Encrypting
+it first would encrypt it twice, and find nothing.
 
 This works with `aes-256-gcm`, but it does not work the way it does for `aes-256-cbc`. Re-using
 one initialization vector across different values is far more damaging for an authenticated
@@ -123,7 +149,9 @@ after any compression, rather than taken from the configuration. The same value 
 to the same result, which is what makes the query work, and two different values never share an
 initialization vector.
 
-A configured `iv:` is therefore ignored by an authenticated cipher. Every value gets its own.
+A configured `iv:` is therefore ignored by an authenticated cipher. Every value gets its own. The
+configured one still has to be 12 bytes long, since every `iv` is checked when the configuration
+is loaded.
 
 A compressed value only encrypts to the same result while zlib compresses it to the same bytes,
 with `aes-256-cbc` as much as with `aes-256-gcm`. A host whose zlib differs, such as one built on

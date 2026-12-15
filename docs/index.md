@@ -83,8 +83,9 @@ That key is in this documentation, so it is not a secret. It is only for seeing 
 symmetric-encryption --generate --app-name my_app
 ~~~
 
-This writes `config/symmetric-encryption.yml`, which belongs in source control, and one key file per
-environment under `~/.symmetric-encryption`, which does not. See
+This writes `config/symmetric-encryption.yml`, which belongs in source control, and two key files
+for each environment other than development and test under `~/.symmetric-encryption`, which do
+not. See
 [Configuration](configuration.html).
 
 ### 4. Encrypt a database column
@@ -172,7 +173,8 @@ be read.
 cipher version and a flags byte, before the value is base64 encoded. Decryption reads the version out
 of the header and looks up the matching cipher, which is why introducing a new key does not require
 re-encrypting anything. The header is 6 bytes, growing when it also carries a random initialization
-vector or an encrypted key.
+vector or an encrypted key. Under `aes-256-gcm` it always carries an initialization vector and an
+auth tag, 38 bytes in all.
 
 Because the version travels with the value, decryption never guesses. It will not try other keys when
 one fails, since decrypting with the wrong key can quietly succeed and return garbage.
