@@ -230,6 +230,11 @@ SymmetricEncryption::Writer.open("file.enc", chunk_size: 256 * 1024) do |file|
 end
 ~~~
 
+Only an authenticated cipher writes chunks, so another cipher, such as `aes-256-cbc`, ignores
+`chunk_size`. It still refuses a size outside that range, so that code passing one fails straight
+away rather than on the day the application moves to `aes-256-gcm`. Passing `nil` gives the
+default.
+
 On the command line, `--chunk-size` does the same for the files that `--encrypt` and `--re-encrypt`
 write:
 

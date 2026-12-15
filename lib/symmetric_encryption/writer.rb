@@ -150,15 +150,18 @@ module SymmetricEncryption
     #     Default: false
     #
     #   chunk_size: [Integer]
-    #     Authenticated ciphers only. The number of plain text bytes in each chunk of a chunked
-    #     stream. See `SymmetricEncryption::ChunkedStream`.
-    #     Default: Header::DEFAULT_CHUNK_SIZE
+    #     The number of plain text bytes in each chunk of a chunked stream, see
+    #     `SymmetricEncryption::ChunkedStream`. Only an authenticated cipher writes chunks, so any
+    #     other cipher ignores it. Every cipher refuses a size that a header cannot record, see
+    #     `Header.verify_chunk_size!`, so that a size that cannot be used fails now rather than
+    #     once the cipher is changed to an authenticated one.
+    #     Default: nil : Header::DEFAULT_CHUNK_SIZE
     #
     # Marginally over the complexity limit: the branches validate the combinations of
     # random_key, random_iv and cipher_name against each other before any data is written.
     # rubocop:disable Metrics/CyclomaticComplexity
     def initialize(ios, version: nil, cipher_name: nil, header: true, random_key: true, random_iv: true,
-                   compress: false, chunk_size: Header::DEFAULT_CHUNK_SIZE)
+                   compress: false, chunk_size: nil)
       # rubocop:enable Metrics/CyclomaticComplexity
       # Compress is only used at this point for setting the flag in the header
       @ios = ios
@@ -166,6 +169,12 @@ module SymmetricEncryption
       if cipher_name && !random_key && !random_iv
         raise(ArgumentError, "Cannot supply a :cipher_name unless both :random_key and :random_iv are true")
       end
+
+      # Checked now, whatever the cipher. An authenticated cipher only makes the header that records
+      # it once the data outgrows the first chunk, by which time the caller has handed over data
+      # that cannot be written as asked. Any other cipher would otherwise accept the size until the
+      # day it is replaced by an authenticated one.
+      Header.verify_chunk_size!(chunk_size) unless chunk_size.nil?
 
       # Cipher to encrypt the random_key, or the entire file.
       # Raises when there is no cipher with this version.
@@ -325,14 +334,11 @@ module SymmetricEncryption
         )
       end
 
-      # Checked now, since the header that records it is only made once the data outgrows the
-      # first chunk, by which time the caller has handed over data that cannot be written as asked.
-      Header.verify_chunk_size!(chunk_size)
-
       @cipher = cipher
       @stream_cipher_name = cipher_name || cipher.cipher_name
       @compress          = compress
-      @chunk_size        = chunk_size
+      # Already verified by `initialize` when it was supplied.
+      @chunk_size        = chunk_size || Header::DEFAULT_CHUNK_SIZE
       @stream_key        = ::OpenSSL::Cipher.new(@stream_cipher_name).random_key
       @buffer            = "".b
       @chunk_number      = 0

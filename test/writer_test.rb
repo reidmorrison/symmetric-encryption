@@ -146,6 +146,32 @@ class WriterTest < Minitest::Test
         end
         assert_includes error.message, "not found"
       end
+
+      # So that the size does not start failing once the cipher is changed to an authenticated one.
+      it "refuses a chunk size that cannot be used, although this cipher writes no chunks" do
+        refute_predicate SymmetricEncryption.cipher, :authenticated?
+
+        output = StringIO.new
+        error  = assert_raises(SymmetricEncryption::CipherError) do
+          SymmetricEncryption::Writer.new(output, chunk_size: 1000)
+        end
+
+        assert_includes error.message, "Chunk size 1000 is not supported"
+        assert_empty output.string
+      end
+
+      it "ignores a chunk size that can be used, since this cipher writes no chunks" do
+        refute_predicate SymmetricEncryption.cipher, :authenticated?
+
+        data   = "A" * 5_000
+        output = StringIO.new
+        SymmetricEncryption::Writer.open(output, chunk_size: 1024, compress: false) { |file| file.write(data) }
+        header = SymmetricEncryption::Header.new
+        header.parse(output.string)
+
+        refute_predicate header, :chunked?
+        assert_equal data, SymmetricEncryption::Reader.read(StringIO.new(output.string))
+      end
     end
 
     describe "#<<" do

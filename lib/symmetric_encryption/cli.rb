@@ -411,10 +411,13 @@ module SymmetricEncryption
     end
 
     def encrypt_file(input_file_name)
-      args = {source: input_file_name, target: output_file_name || $stdout, compress: compress, version: version}
-      # Only when supplied, so that the Writer's own default applies otherwise.
-      args[:chunk_size] = chunk_size if chunk_size
-      SymmetricEncryption::Writer.encrypt(**args)
+      SymmetricEncryption::Writer.encrypt(
+        source:     input_file_name,
+        target:     output_file_name || $stdout,
+        compress:   compress,
+        version:    version,
+        chunk_size: chunk_size
+      )
     end
 
     def decrypt_file(input_file_name)
