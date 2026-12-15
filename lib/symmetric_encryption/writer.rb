@@ -33,6 +33,19 @@ module SymmetricEncryption
     #
     # Note: Compression occurs before encryption
     #
+    # When the block raises, the stream is abandoned rather than finished, see `#abandon`, so that
+    # what was written before the exception does not read back as the whole of it. A `break` or
+    # `return` out of the block finishes the stream, as the end of the block does.
+    #
+    # Without a block, closing what is returned finishes the stream, after a failure too. When
+    # compressing that is a Zlib::GzipWriter, which has no `abandon`, so use the block form wherever
+    # a failure part way through must not leave a file that reads as complete.
+    #
+    # When the writer cannot be created, for example because `version:` names a cipher that is not
+    # configured, a file this method opened is closed again before the exception is raised. It has
+    # already been emptied by then, as `File.open` empties any file it opens for writing. A stream
+    # that was passed in is left open, since no writer has taken it over from the caller.
+    #
     # # Example: Encrypt and write data to a file
     # SymmetricEncryption::Writer.open('test_file.enc') do |file|
     #   file.write "Hello World\n"
@@ -48,30 +61,42 @@ module SymmetricEncryption
     #
     # # Example: Writing to a CSV file
     #  require 'csv'
-    #  begin
+    #  SymmetricEncryption::Writer.open('csv.enc') do |file|
     #    # Must supply :row_sep for CSV otherwise it will attempt to read from and then rewind the file
-    #    csv = CSV.new(SymmetricEncryption::Writer.open('csv.enc'), row_sep: "\n")
+    #    csv = CSV.new(file, row_sep: "\n")
     #    csv << [1,2,3,4,5]
-    #  ensure
-    #    csv.close if csv
     #  end
     def self.open(file_name_or_stream, compress: nil, **args)
       if file_name_or_stream.is_a?(String)
         # Test the extension before the name is replaced by the open file below.
         compress = !file_name_or_stream.match?(ALREADY_COMPRESSED) if compress.nil?
-        # Not the block form: without a block this method returns the writer, and closing the
-        # underlying file is then the caller's job. The ensure below covers the block form.
-        file_name_or_stream = ::File.open(file_name_or_stream, "wb") # rubocop:disable Style/FileOpen
+        # Not the block form: once the writer below exists, closing it closes this file too.
+        file_name_or_stream = opened = ::File.open(file_name_or_stream, "wb") # rubocop:disable Style/FileOpen
       elsif compress.nil?
         compress = true
       end
 
       begin
-        file = new(file_name_or_stream, compress: compress, **args)
-        file = Zlib::GzipWriter.new(file) if compress
-        block_given? ? yield(file) : file
+        writer = new(file_name_or_stream, compress: compress, **args)
+      rescue Exception # rubocop:disable Lint/RescueException
+        # Whatever was raised, no writer took the file over, so nothing else is left to close it.
+        opened&.close
+        raise
+      end
+
+      file = compress ? Zlib::GzipWriter.new(writer) : writer
+      return file unless block_given?
+
+      begin
+        yield(file)
+      rescue Exception # rubocop:disable Lint/RescueException
+        # Only an exception abandons the stream. A `break` or `return` out of the block is the
+        # caller finishing early, so the ensure below finishes the stream as usual.
+        abandoned = true
+        abandon_stream(file, writer)
+        raise
       ensure
-        file.close if block_given? && file.respond_to?(:closed?) && !file.closed?
+        file.close unless abandoned || file.closed?
       end
     end
 
@@ -105,6 +130,31 @@ module SymmetricEncryption
     def self.encrypt(source:, target:, **args)
       Writer.open(target, **args) { |output_file| IO.copy_stream(source, output_file) }
     end
+
+    # Abandons the writer, see `#abandon`, once the block given to `.open` has raised.
+    #
+    # Raises nothing of its own: the exception from the block says what went wrong, and a failure
+    # while cleaning up after it, such as a stream that then fails to close, would only hide it.
+    #
+    # `file` is the writer itself, or the Zlib::GzipWriter wrapped around it. Closing that only frees
+    # zlib's memory: the data it still holds back, and its trailer, are refused by the abandoned
+    # writer, which raises IOError. The writer counts as abandoned even when closing its stream
+    # failed, so the GzipWriter is closed either way.
+    def self.abandon_stream(file, writer)
+      begin
+        writer.abandon
+      rescue StandardError
+        # A stream that failed to close, see above.
+      end
+      return if file.equal?(writer)
+
+      begin
+        file.close
+      rescue IOError
+        # The refused trailer, see above.
+      end
+    end
+    private_class_method :abandon_stream
 
     # Encrypt data before writing to the supplied stream.
     #
@@ -227,6 +277,9 @@ module SymmetricEncryption
     # It is recommended to call SymmetricEncryption::Writer.open with a block rather than
     # creating an instance of SymmetricEncryption::Writer directly, to ensure that the encrypted
     # stream is closed before the stream itself is closed.
+    #
+    # After a failure part way through, call `abandon` instead.
+    #
     # Positional to match IO#close. Changing it to a keyword would break existing callers.
     def close(close_child_stream = true) # rubocop:disable Style/OptionalBooleanParameter
       return if closed?
@@ -241,11 +294,37 @@ module SymmetricEncryption
       @closed = true
     end
 
+    # Stop writing without finishing the stream, and close the stream it was writing to.
+    #
+    # Use this instead of `close` when something has gone wrong part way through. `close` finishes
+    # the stream, and under an authenticated cipher, such as `aes-256-gcm`, finishing it is what
+    # marks the data as complete: whatever part of it had been written would then read back as the
+    # whole of it.
+    #
+    # Nothing more is written, and data still held back for a chunk or a cipher block is dropped:
+    # * A chunked stream is left without its last chunk, so reading it fails as truncated.
+    # * Data that fitted in a single chunk is not written at all, since its header and auth tag are
+    #   only written once the stream is finished. A file is left empty.
+    # * An unauthenticated cipher, such as `aes-256-cbc`, has no way to record that its stream ended
+    #   early. The stream is only left without its final block, so reading it back either fails, or
+    #   returns less than was written.
+    #
+    # `.open` calls this when its block raises. Writing afterwards raises IOError, as after `close`.
+    def abandon
+      return if closed?
+
+      # Before closing the stream, so that the writer counts as closed even when that raises.
+      @closed = true
+      @ios.close
+    end
+
     # Write to the IO Stream as encrypted data.
     #
     # Returns [Integer] the number of bytes written.
+    # Raises IOError once the writer is closed, as IO#write does.
     if defined?(JRuby)
       def write(data)
+        raise(IOError, "closed stream") if closed?
         return unless data
         return authenticated_write(data) if @authenticated
 
@@ -257,6 +336,7 @@ module SymmetricEncryption
       end
     else
       def write(data)
+        raise(IOError, "closed stream") if closed?
         return unless data
         return authenticated_write(data) if @authenticated
 

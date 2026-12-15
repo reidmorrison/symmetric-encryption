@@ -223,6 +223,29 @@ bug compressed them anyway. They are now left uncompressed. Files
 written before are unaffected and read back as before. Pass `compress: true` to keep compressing
 them.
 
+### `Writer.open` abandons the file when its block raises
+
+When the block given to `Writer.open` raised, the stream was finished anyway, so whatever had been
+written before the exception read back as the whole file, and under an authenticated cipher even
+passed authentication. `Writer.encrypt` and `Writer.write` did the same when copying failed part way
+through. The stream is now abandoned instead: nothing more is written, and the file or stream is
+closed. Under an authenticated cipher such as `aes-256-gcm`, reading a chunked stream back then
+raises, and data that fitted in one chunk leaves an empty file. Under `aes-256-cbc` the stream is
+left without its final block, so reading it back either fails or returns less than was written,
+possibly nothing, since data still held by compression is never written. Code that rescued the
+exception and went on to use the partial file has to write the file again. A `break` or `return`
+out of the block still finishes the stream. See
+[Who closes what](files.html#who-closes-what).
+
+`Writer#write` raises `IOError` once the writer is closed, as `IO#write` does. It used to accept the
+data, and then either never wrote it to the file or, under `aes-256-cbc`, could write it after the
+end of the stream, which left the file unreadable.
+
+`Reader.open` with a block no longer closes a stream that was passed to it when the data after the
+header is not valid gzip. Whenever opening fails, a stream it did not open is now left to the
+caller, so close it yourself. Once the block runs, `Reader.open` still closes the stream when the
+block finishes, as before.
+
 ### Command line changes
 
 * `--cleanup-keys` names the key versions it is about to remove and asks before removing them,

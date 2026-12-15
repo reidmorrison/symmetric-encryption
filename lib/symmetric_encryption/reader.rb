@@ -68,15 +68,31 @@ module SymmetricEncryption
     # ensure
     #   csv.close if csv
     # end
+    #
+    # When the stream cannot be opened, for example because its header names a key that is not
+    # configured, a file this method opened is closed again before the exception is raised. A
+    # stream that was passed in is left open, since it was never handed back to the caller or to
+    # the block.
     def self.open(file_name_or_stream, buffer_size: 16_384, **args, &block)
-      ios = file_name_or_stream.is_a?(String) ? ::File.open(file_name_or_stream, "rb") : file_name_or_stream
+      if file_name_or_stream.is_a?(String)
+        # Not the block form: once the reader below exists, closing it closes this file too.
+        opened = ::File.open(file_name_or_stream, "rb") # rubocop:disable Style/FileOpen
+      end
 
       begin
-        file = new(ios, buffer_size: buffer_size, **args)
+        file = new(opened || file_name_or_stream, buffer_size: buffer_size, **args)
         file = Zlib::GzipReader.new(file) if !file.eof? && file.compressed?
-        block ? block.call(file) : file
+      rescue Exception # rubocop:disable Lint/RescueException
+        # Whatever was raised, the reader was never handed out, so nothing else is left to close the file.
+        opened&.close
+        raise
+      end
+      return file unless block
+
+      begin
+        block.call(file)
       ensure
-        file.close if block && file.respond_to?(:closed?) && !file.closed?
+        file.close unless file.closed?
       end
     end
 
@@ -181,8 +197,8 @@ module SymmetricEncryption
 
     # Returns [true|false] whether this stream is closed.
     #
-    # Note: Must be public. `.open` uses `respond_to?(:closed?)` to decide whether it can close
-    #       the stream it created, since it can also be handed a Zlib::GzipReader.
+    # Note: Must be public. `.open` asks it, or the Zlib::GzipReader wrapped around it, whether
+    #       the block has already closed the stream before closing it.
     def closed?
       @closed || (@ios.respond_to?(:closed?) && @ios.closed?)
     end

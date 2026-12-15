@@ -32,3 +32,18 @@ end
 
 # Load Symmetric Encryption keys
 SymmetricEncryption.load!(File.join(File.dirname(__FILE__), "config", "symmetric-encryption.yml"), "test")
+
+module Minitest
+  class Test
+    # Returns [Array<File>] the files that `File.open` opened while the block ran, so that a test can
+    # check that each one was closed again. `File.open` is stubbed for the duration of the block, and
+    # the stub passes no block on, so only code that calls it without one can run inside.
+    def files_opened_by(&)
+      opened   = []
+      original = File.method(:open)
+      recorder = ->(*args, **kwargs) { original.call(*args, **kwargs).tap { |file| opened << file } }
+      File.singleton_class.stub_any_instance(:open, recorder, &)
+      opened
+    end
+  end
+end
