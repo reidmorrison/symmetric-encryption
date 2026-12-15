@@ -318,22 +318,23 @@ SSH use, which is what protects a key while it crosses a network on its way to y
 ### Recommendations
 
 **Encrypt with a 256 bit key.** Check the `cipher_name` of every production entry in
-`symmetric-encryption.yml`. An entry that leaves it out uses `aes-256-cbc`. One that names a 128 or
-192 bit cipher, such as `aes-128-cbc`, is worth moving to `aes-256-gcm`: rotate the key and
-re-encrypt the data, as described in [Key Rotation](key_rotation.html):
+`symmetric-encryption.yml`, or its `cipher` in an older configuration. An entry that has neither
+uses `aes-256-cbc`. One that names a 128 or 192 bit cipher, such as `aes-128-cbc`, is worth moving
+to `aes-256-gcm`: rotate the key and re-encrypt the data, as described in
+[Key Rotation](key_rotation.html):
 
     symmetric-encryption --rotate-keys --rolling-deploy --cipher-name aes-256-gcm --app-name my_app --environments production
 
 Re-encrypting does not reach copies made before it, such as database backups, which stay
 encrypted with the old key.
 
-**Retire an RSA key encrypting key.** A configuration written before v4 can protect its keys with
-a `private_rsa_key`. A quantum computer gains an attacker little here, since Symmetric Encryption
+**Retire an RSA key encrypting key.** A configuration written before v4 can protect its keys with a
+`private_rsa_key`. A quantum computer gains an attacker little here, since Symmetric Encryption
 keeps the RSA public key nowhere but inside the private key in the configuration file, and whoever
-has that file has the private key already. But it is the one place Symmetric Encryption uses an algorithm that NIST
-will disallow. `--rotate-keys` protects the new key with AES key encrypting keys, as every key
-written since v4 is, and keeps the old one readable until the data has been re-encrypted and its
-entry removed.
+has that file has the private key already. But it is the one place Symmetric Encryption uses an
+algorithm that NIST will disallow. `--rotate-keys` protects the new key with AES key encrypting
+keys, as every key written since v4 is, and keeps the old one readable until the data has been
+re-encrypted and its entry removed.
 
 **Carry keys over a post-quantum key exchange.** Wherever a key crosses a network, the session that
 carries it should agree its own key with a post-quantum algorithm, or a recording of it can be
@@ -343,10 +344,14 @@ decrypted later:
   cloud each time a key is written, and back, decrypted, each time the application reads its
   keys. Both services accept `X25519MLKEM768`, a hybrid of ML-KEM and X25519, from a client that
   offers it, as checked in December 2026.
-  * The `aws-sdk-kms` gem connects through Ruby's `openssl`, which offers it when Ruby is built
-    against OpenSSL 3.5 or later. To see which OpenSSL Ruby uses:
+  * The `aws-sdk-kms` gem connects through Ruby's `openssl`. On CRuby it offers it when Ruby is
+    built against OpenSSL 3.5 or later. To see which OpenSSL Ruby uses:
 
         ruby -ropenssl -e 'puts OpenSSL::OPENSSL_LIBRARY_VERSION'
+
+    On JRuby, `openssl` is JRuby-OpenSSL, which uses the TLS of the Java runtime instead. JRuby
+    10.1 on Java 25 does not offer it, so a JRuby application reaches AWS KMS with a classical key
+    exchange.
 
   * The `google-cloud-kms` gem connects through gRPC, which brings its own TLS library rather than
     using Ruby's. Version 1.84 of the `grpc` gem, the one checked, offers it.
@@ -360,10 +365,18 @@ decrypted later:
   variable. Each channel they cross, such as `git` over SSH or HTTPS and the deployment tooling,
   needs a post-quantum key exchange too.
 
+**Rotate a key that has already crossed a network without one.** A key that a cloud keystore
+read over a classical key exchange, such as from a Ruby built against an OpenSSL older than 3.5,
+or a key file copied with an older SSH, is only as safe as the key exchange of that session,
+however long its own key is. Once the channel uses a post-quantum key
+exchange, rotate the key and re-encrypt the data that has to stay secret for years. As above,
+copies made before then, such as backups, stay encrypted with the old key.
+
 **Nothing else needs to change.** Post-quantum algorithms such as ML-KEM replace the public key
 cryptography that two parties use to agree on a key. Symmetric Encryption encrypts and decrypts with
 the same key on the same servers, so it has no use for one, and offers no post-quantum setting. Data
-already encrypted with a 256 bit key does not need to be encrypted again.
+encrypted with a 256 bit key whose key never crossed a network without a post-quantum key exchange
+does not need to be encrypted again.
 
 ## PCI compliance
 The primary purpose of Symmetric Encryption is to secure data at rest and in-flight. It also
