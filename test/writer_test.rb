@@ -449,7 +449,44 @@ class WriterTest < Minitest::Test
               assert_equal written, stream.string.bytesize
               refute_predicate stream, :closed?
             end
+
+            it "finishes the stream when the block closes what it was given, and leaves it open" do
+              stream = StringIO.new(+"".b)
+              SymmetricEncryption::Writer.open(stream, compress: compress, close_stream: false, **args) do |file|
+                file.write(the_large_data)
+                file.close
+              end
+
+              refute_predicate stream, :closed?
+              assert_equal the_large_data, SymmetricEncryption::Reader.read(StringIO.new(stream.string)).b
+            end
+
+            it "returns, without a block, what finishes the stream once closed, and leaves it open" do
+              stream = StringIO.new(+"".b)
+              file   = SymmetricEncryption::Writer.open(stream, compress: compress, close_stream: false, **args)
+              file.write(the_large_data)
+              file.close
+
+              refute_predicate stream, :closed?
+              assert_equal the_large_data, SymmetricEncryption::Reader.read(StringIO.new(stream.string)).b
+            end
           end
+        end
+
+        # Such as the stream that IOStreams uploads to S3 through.
+        it "never closes a stream that has no close, even when the block closes what it was given, compress: #{compress}" do
+          written = +"".b
+          stream  = Object.new
+          stream.define_singleton_method(:write) do |data|
+            written << data
+            data.bytesize
+          end
+          SymmetricEncryption::Writer.open(stream, compress: compress, close_stream: false) do |file|
+            file.write(@data_str)
+            file.close
+          end
+
+          assert_equal @data_str, SymmetricEncryption::Reader.read(StringIO.new(written))
         end
       end
 
@@ -460,12 +497,51 @@ class WriterTest < Minitest::Test
         assert_includes error.message, "only applies to a stream that was passed in"
         refute_path_exists @file_name
       end
+    end
 
-      it "raises without a block, since closing what is returned closes the stream" do
-        stream = StringIO.new
-        error  = assert_raises(ArgumentError) { SymmetricEncryption::Writer.open(stream, close_stream: false) }
-        assert_includes error.message, "needs a block"
-        assert_equal "", stream.string
+    describe ".new with close_stream: false" do
+      let(:stream) { StringIO.new(+"".b) }
+      let(:writer) { SymmetricEncryption::Writer.new(stream, close_stream: false) }
+
+      it "finishes the stream on close, and leaves it open" do
+        writer.write(@data_str)
+        writer.close
+
+        refute_predicate stream, :closed?
+        assert_equal @data_str, SymmetricEncryption::Reader.read(StringIO.new(stream.string))
+      end
+
+      it "closes the stream on close(true)" do
+        writer.write(@data_str)
+        writer.close(true)
+
+        assert_predicate stream, :closed?
+        assert_equal @data_str, SymmetricEncryption::Reader.read(StringIO.new(stream.string))
+      end
+
+      it "leaves the stream open on abandon" do
+        writer.write(@data_str)
+        writer.abandon
+
+        refute_predicate stream, :closed?
+      end
+
+      it "closes the stream on abandon(close_stream: true)" do
+        writer.write(@data_str)
+        writer.abandon(close_stream: true)
+
+        assert_predicate stream, :closed?
+      end
+    end
+
+    describe ".new" do
+      it "closes the stream on close" do
+        stream = StringIO.new(+"".b)
+        writer = SymmetricEncryption::Writer.new(stream)
+        writer.write(@data_str)
+        writer.close
+
+        assert_predicate stream, :closed?
       end
     end
 

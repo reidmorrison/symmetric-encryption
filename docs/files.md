@@ -122,7 +122,7 @@ encrypted = buffer.string
 
 Note that `buffer` is closed when the block completes, since `Writer` closes the stream it was
 given. `StringIO#string` is still readable afterwards. To keep the stream open, pass
-`close_stream: false` to `Writer.open` with a block, see [Who closes what](#who-closes-what).
+`close_stream: false` to `Writer.open`, see [Who closes what](#who-closes-what).
 
 Decrypt from a stream:
 
@@ -135,7 +135,8 @@ SymmetricEncryption::Reader.read(StringIO.new(encrypted))
 * `Writer.open` and `Reader.open` **with a block** close both the encrypted stream and the
   underlying file or stream when the block completes.
 * **Without a block** they return the reader or writer and closing it is the caller's
-  responsibility. Calling `close` on it also closes the underlying stream. Closing a writer
+  responsibility. Calling `close` on it also closes the underlying stream, unless
+  `Writer.open` was given `close_stream: false`. Closing a writer
   finishes its stream even after a failure, and a compressed one, the default, is returned as a
   `Zlib::GzipWriter`, which cannot be abandoned as described below. Use the block form wherever a
   failure part way through must not leave a file that reads as complete.
@@ -149,12 +150,14 @@ SymmetricEncryption::Reader.read(StringIO.new(encrypted))
   once its thread was being killed, from an `ensure` for example. `Thread.exit` from within the
   block counts as a kill, since it ends the thread the same way: use `break` or `return` to finish
   early. To do the same with a writer from `Writer.new`, call `abandon` on it instead of `close`.
-* **To keep a stream that you passed in open**, pass `close_stream: false` to `Writer.open` with a
-  block. The encrypted stream is still finished, or abandoned, as above, and the stream is left
-  for you to close. Leave finishing to `.open`: calling `close` on what the block is given closes
-  your stream too, as it would without `close_stream: false`. It raises `ArgumentError` for a file
-  name, since `.open` always closes a file it opened, and without a block.
-  `abandon(close_stream: false)` does the same for a writer from `Writer.new`.
+* **To keep a stream that you passed in open**, pass `close_stream: false` to `Writer.open`. The
+  encrypted stream is still finished, or abandoned, as above, and the stream is left for you to
+  close. Nothing closes it then: a `close` on what the block is given, or on what `.open` returns
+  without a block, finishes the encrypted stream and leaves yours open, and a stream with no
+  `close` of its own, such as one that uploads as it goes, is never asked to close. It raises
+  `ArgumentError` for a file name, since `.open` always closes a file it opened.
+  `Writer.new(stream, close_stream: false)` does the same for a writer from `Writer.new`: its
+  `close` and `abandon` leave the stream open unless given `true`.
 * **When `.open` fails before the block runs**, for example because the file was encrypted with a
   key that is not configured, it closes a file it opened from a file name, and leaves a stream that
   was passed in open, since that stream is still yours. `Writer.open` has emptied the file by then,

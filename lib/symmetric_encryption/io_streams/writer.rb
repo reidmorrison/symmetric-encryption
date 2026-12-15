@@ -34,10 +34,11 @@ module SymmetricEncryption
       # Yields the stream that encrypts the data written to it into the output stream, and returns
       # the result of the block. It responds to `#write` and `#<<`.
       #
-      # Never closes the output stream, which belongs to the caller. The encrypted stream is
-      # finished when the block returns, including with `break`. It is abandoned when the block
-      # raises, or its thread is killed, so that the output cannot be decrypted as a complete file of
-      # the partial data, see `SymmetricEncryption::Writer.open`.
+      # Never closes the output stream, which belongs to the caller, not even when the block closes
+      # the stream it is given: that only finishes the encrypted stream. Otherwise the encrypted
+      # stream is finished when the block returns, including with `break`. It is abandoned when the
+      # block raises, or its thread is killed, so that the output cannot be decrypted as a complete
+      # file of the partial data, see `SymmetricEncryption::Writer.open`.
       #
       # Parameters, see `SymmetricEncryption::Writer.new`:
       #   compress: [true|false]

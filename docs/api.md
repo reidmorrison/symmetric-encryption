@@ -234,16 +234,18 @@ SymmetricEncryption::Reader.header_present?(file_name)
 `Writer.encrypt` and `Reader.decrypt` both return the number of **unencrypted** bytes that passed
 through them, not the size of the encrypted file.
 
-`Writer.new` accepts `version:`, `cipher_name:`, `header:`, `random_key:`, `random_iv:`, `compress:`
-and `chunk_size:`. `Reader.new` accepts `buffer_size:` and `version:`. Under an authenticated cipher,
+`Writer.new` accepts `version:`, `cipher_name:`, `header:`, `random_key:`, `random_iv:`, `compress:`,
+`chunk_size:` and `close_stream:`. `Reader.new` accepts `buffer_size:` and `version:`. Under an authenticated cipher,
 such as `aes-256-gcm`, `cipher_name:` can only name that same cipher, and neither `random_key:` nor
 `random_iv:` can be `false`. Any other cipher writes no chunks and ignores `chunk_size:`, but every
 cipher refuses a size that cannot be used. See [Choosing the chunk size](security.html#choosing-the-chunk-size).
 
 `Writer#abandon` closes the underlying stream without finishing the encrypted one, for use in place
 of `close` after a failure part way through, which is what `Writer.open` does when its block
-raises, or its thread is killed. `abandon(close_stream: false)` leaves the underlying stream open,
-as `Writer.open(stream, close_stream: false)` does with a block. See
+raises, or its thread is killed. `abandon(close_stream: false)` leaves the underlying stream open.
+`Writer.new(stream, close_stream: false)` makes that the default for both `close` and `abandon`, as
+`Writer.open(stream, close_stream: false)` does for what it yields or returns, so that a `close`
+finishes the encrypted stream and leaves the underlying one open. See
 [Who closes what](files.html#who-closes-what).
 
 ## Cipher
