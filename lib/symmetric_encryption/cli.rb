@@ -41,7 +41,10 @@ module SymmetricEncryption
 
       if show_version
         puts "Symmetric Encryption v#{VERSION}"
-        puts "OpenSSL v#{OpenSSL::VERSION}"
+        # The library in use, such as "OpenSSL 3.5.5 27 Jan 2026", or JRuby's own implementation.
+        # `OpenSSL::VERSION` is the version of Ruby's binding to it, the openssl gem.
+        puts OpenSSL::OPENSSL_LIBRARY_VERSION
+        puts "Ruby/OpenSSL v#{OpenSSL::VERSION}"
         puts "Environment: #{environment}"
       elsif encrypt
         load_config
@@ -231,7 +234,7 @@ module SymmetricEncryption
         end
 
         opts.on "-L", "--ciphers", "List available OpenSSL ciphers." do
-          puts "OpenSSL v#{OpenSSL::VERSION}. Available Ciphers:"
+          puts "#{OpenSSL::OPENSSL_LIBRARY_VERSION}. Available Ciphers:"
           puts OpenSSL::Cipher.ciphers.join("\n")
           exit
         end

@@ -584,6 +584,9 @@ This project adheres to [Semantic Versioning](http://semver.org/).
   database, because it compared a decrypted `nil` against the value that was assigned. Active Record
   skips `*_before_type_cast` while an attribute is changed in place, so
   `validates :age, numericality: true` passed silently on `person.age = "abc"`.
+- `symmetric-encryption --version` and `--ciphers` showed the version of the openssl gem, such as
+  `OpenSSL v4.1.0`, as the version of OpenSSL. They now show the OpenSSL library in use, such as
+  `OpenSSL 3.5.5 27 Jan 2026`, and `--version` shows the gem's version as `Ruby/OpenSSL v4.1.0`.
 - `symmetric-encryption --rotate-kek` raised `ArgumentError` on every supported Ruby.
   `Keystore.rotate_key_encrypting_keys!` passed a Hash positionally to two methods that only
   accept keyword arguments, so rotating key encrypting keys was impossible.
