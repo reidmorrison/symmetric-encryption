@@ -36,6 +36,13 @@ class WriterTest < Minitest::Test
     end
   end
 
+  # A stream that fails to close, as an upload can when the far end has gone away.
+  class UnclosableStream < StringIO
+    def close
+      raise(Errno::EIO)
+    end
+  end
+
   describe SymmetricEncryption::Writer do
     before do
       @data = [
@@ -212,6 +219,21 @@ class WriterTest < Minitest::Test
             end
 
             assert_equal "from the block", error.message
+          end
+
+          it "raises the exception from the block when the stream then fails to close" do
+            given = nil
+            error = assert_raises(RuntimeError) do
+              SymmetricEncryption::Writer.open(UnclosableStream.new, compress: compress, **the_gcm_args) do |file|
+                given = file
+                file.write(@data_str)
+                raise "from the block"
+              end
+            end
+
+            assert_equal "from the block", error.message
+            # Neither takes any more data: the writer is closed, and the GzipWriter has ended its zlib stream.
+            assert_raises(IOError, Zlib::GzipFile::Error) { given.write("more") }
           end
 
           it "leaves a chunked stream without its last chunk, so that it reads as truncated" do

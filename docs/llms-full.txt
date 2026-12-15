@@ -1713,7 +1713,10 @@ SymmetricEncryption::Reader.read(StringIO.new(encrypted))
 * `Writer.open` and `Reader.open` **with a block** close both the encrypted stream and the
   underlying file or stream when the block completes.
 * **Without a block** they return the reader or writer and closing it is the caller's
-  responsibility. Calling `close` on it also closes the underlying stream.
+  responsibility. Calling `close` on it also closes the underlying stream. Closing a writer
+  finishes its stream even after a failure, and a compressed one, the default, is returned as a
+  `Zlib::GzipWriter`, which cannot be abandoned as described below. Use the block form wherever a
+  failure part way through must not leave a file that reads as complete.
 * `close(false)` closes only the encryption layer and leaves the underlying stream open. `Writer`
   must be closed before the stream beneath it, since closing is what writes the final block.
 * **When the block raises**, `Writer.open` closes the file or stream without finishing the

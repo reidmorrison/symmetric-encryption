@@ -37,6 +37,10 @@ module SymmetricEncryption
     # what was written before the exception does not read back as the whole of it. A `break` or
     # `return` out of the block finishes the stream, as the end of the block does.
     #
+    # Without a block, closing what is returned finishes the stream, after a failure too. When
+    # compressing that is a Zlib::GzipWriter, which has no `abandon`, so use the block form wherever
+    # a failure part way through must not leave a file that reads as complete.
+    #
     # When the writer cannot be created, for example because `version:` names a cipher that is not
     # configured, a file this method opened is closed again before the exception is raised. It has
     # already been emptied by then, as `File.open` empties any file it opens for writing. A stream
@@ -57,12 +61,10 @@ module SymmetricEncryption
     #
     # # Example: Writing to a CSV file
     #  require 'csv'
-    #  begin
+    #  SymmetricEncryption::Writer.open('csv.enc') do |file|
     #    # Must supply :row_sep for CSV otherwise it will attempt to read from and then rewind the file
-    #    csv = CSV.new(SymmetricEncryption::Writer.open('csv.enc'), row_sep: "\n")
+    #    csv = CSV.new(file, row_sep: "\n")
     #    csv << [1,2,3,4,5]
-    #  ensure
-    #    csv.close if csv
     #  end
     def self.open(file_name_or_stream, compress: nil, **args)
       if file_name_or_stream.is_a?(String)
@@ -131,17 +133,25 @@ module SymmetricEncryption
 
     # Abandons the writer, see `#abandon`, once the block given to `.open` has raised.
     #
+    # Raises nothing of its own: the exception from the block says what went wrong, and a failure
+    # while cleaning up after it, such as a stream that then fails to close, would only hide it.
+    #
     # `file` is the writer itself, or the Zlib::GzipWriter wrapped around it. Closing that only frees
     # zlib's memory: the data it still holds back, and its trailer, are refused by the abandoned
-    # writer, which raises IOError.
+    # writer, which raises IOError. The writer counts as abandoned even when closing its stream
+    # failed, so the GzipWriter is closed either way.
     def self.abandon_stream(file, writer)
-      writer.abandon
+      begin
+        writer.abandon
+      rescue StandardError
+        # A stream that failed to close, see above.
+      end
       return if file.equal?(writer)
 
       begin
         file.close
       rescue IOError
-        # Expected, see above. The exception from the block is the one to raise.
+        # The refused trailer, see above.
       end
     end
     private_class_method :abandon_stream
