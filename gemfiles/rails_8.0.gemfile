@@ -4,7 +4,7 @@ source "https://rubygems.org"
 
 gem "activerecord", "~> 8.0.0"
 gem "activerecord-jdbcsqlite3-adapter", "~> 80.0.pre1", platform: :jruby
-gem "google-cloud-kms"
+gem "google-cloud-kms", platform: :ruby
 gem "jdbc-sqlite3", platform: :jruby
 gem "mongoid", "~> 9.0.0"
 gem "json", "< 3"

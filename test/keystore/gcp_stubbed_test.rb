@@ -2,7 +2,12 @@ require_relative "../test_helper"
 
 begin
   require "google/cloud/kms/v1"
-rescue LoadError
+rescue LoadError => e
+  # Only a missing file skips these tests. A gem that is installed but fails to load, such as grpc
+  # without a native extension built for this Ruby, or one whose dependency has been removed, fails
+  # the run instead.
+  raise unless e.path == "google/cloud/kms/v1"
+
   # grpc, which google-cloud-kms needs, does not support JRuby, so the Gemfile leaves it out there.
   puts "Not running the stubbed Google Cloud KMS tests because the google-cloud-kms gem is not installed."
   return
