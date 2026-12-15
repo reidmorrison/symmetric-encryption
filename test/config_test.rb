@@ -30,6 +30,23 @@ module SymmetricEncryption
         previous&.each { |name, value| value.nil? ? ENV.delete(name) : ENV[name] = value }
       end
 
+      # Rails is not a dependency of the test suite, so stand in for the parts of it that are read,
+      # with the application nil as it is when the rails gem is loaded without one. Removed again
+      # afterwards, so that the other tests run as they do without Rails.
+      def with_rails(application:, env:, root:)
+        Object.const_set(
+          :Rails,
+          Module.new do
+            define_singleton_method(:application) { application }
+            define_singleton_method(:env) { env }
+            define_singleton_method(:root) { root }
+          end
+        )
+        yield
+      ensure
+        Object.send(:remove_const, :Rails)
+      end
+
       def migrate(config)
         SymmetricEncryption::Config.send(:migrate_old_formats!, config)
       end
@@ -140,6 +157,48 @@ module SymmetricEncryption
             assert_equal "development", SymmetricEncryption::Config.default_env
           end
         end
+
+        describe "with the rails gem loaded" do
+          before do
+            skip("Rails is loaded, so it cannot be stood in for") if defined?(Rails)
+          end
+
+          it "is the Rails environment in a Rails application" do
+            with_env("SYMMETRIC_ENCRYPTION_ENV" => nil, "RACK_ENV" => "production", "RAILS_ENV" => "production") do
+              with_rails(application: Object.new, env: "staging", root: Pathname.new("/app")) do
+                assert_equal "staging", SymmetricEncryption::Config.default_env
+              end
+            end
+          end
+
+          it "is SYMMETRIC_ENCRYPTION_ENV in a Rails application too" do
+            with_env("SYMMETRIC_ENCRYPTION_ENV" => "release") do
+              with_rails(application: Object.new, env: "production", root: Pathname.new("/app")) do
+                assert_equal "release", SymmetricEncryption::Config.default_env
+              end
+            end
+          end
+
+          # As in v4, so that an application with the gem in its bundle keeps loading the environment
+          # it did. Rails.env reads RAILS_ENV before RACK_ENV, so the stand-in returns the former.
+          it "is the Rails environment whenever the gem is loaded, even without a Rails application" do
+            with_env("SYMMETRIC_ENCRYPTION_ENV" => nil, "RACK_ENV" => "staging", "RAILS_ENV" => "production") do
+              with_rails(application: nil, env: "production", root: nil) do
+                assert_equal "production", SymmetricEncryption::Config.default_env
+              end
+            end
+          end
+
+          it "is RACK_ENV, then RAILS_ENV, when Rails is only a namespace another gem defined" do
+            with_env("SYMMETRIC_ENCRYPTION_ENV" => nil, "RACK_ENV" => "staging", "RAILS_ENV" => "production") do
+              Object.const_set(:Rails, Module.new)
+
+              assert_equal "staging", SymmetricEncryption::Config.default_env
+            ensure
+              Object.send(:remove_const, :Rails)
+            end
+          end
+        end
       end
 
       describe ".default_file_name" do
@@ -154,6 +213,38 @@ module SymmetricEncryption
 
           with_env("SYMMETRIC_ENCRYPTION_CONFIG" => nil) do
             assert_equal File.join(".", "config", "symmetric-encryption.yml"), SymmetricEncryption::Config.default_file_name
+          end
+        end
+
+        describe "with the rails gem loaded" do
+          before do
+            skip("Rails is loaded, so it cannot be stood in for") if defined?(Rails)
+          end
+
+          it "is in the root of the Rails application" do
+            with_env("SYMMETRIC_ENCRYPTION_CONFIG" => nil) do
+              with_rails(application: Object.new, env: "production", root: Pathname.new("/app")) do
+                assert_equal "/app/config/symmetric-encryption.yml", SymmetricEncryption::Config.default_file_name
+              end
+            end
+          end
+
+          it "is in the current directory when Rails is only a namespace another gem defined" do
+            with_env("SYMMETRIC_ENCRYPTION_CONFIG" => nil) do
+              Object.const_set(:Rails, Module.new)
+
+              assert_equal File.join(".", "config", "symmetric-encryption.yml"), SymmetricEncryption::Config.default_file_name
+            ensure
+              Object.send(:remove_const, :Rails)
+            end
+          end
+
+          it "is in the current directory when there is no Rails application" do
+            with_env("SYMMETRIC_ENCRYPTION_CONFIG" => nil) do
+              with_rails(application: nil, env: "production", root: nil) do
+                assert_equal File.join(".", "config", "symmetric-encryption.yml"), SymmetricEncryption::Config.default_file_name
+              end
+            end
           end
         end
       end

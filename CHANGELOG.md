@@ -439,7 +439,14 @@ This project adheres to [Semantic Versioning](http://semver.org/).
   so a standalone application that set it to choose its keys loaded whichever environment
   `RACK_ENV` or `RAILS_ENV` named instead, or `development`, which in a generated configuration file
   holds the published development key. `Config` now decides which file and environment are loaded
-  by default, and the Railtie and the command line ask it.
+  by default, and the Railtie and the command line ask it. It also no longer fails with a `TypeError`
+  when the rails gem is loaded without a Rails application, as in a Rack application whose bundle
+  includes railties, nor with a `NoMethodError` when another gem, such as rails-html-sanitizer,
+  defines a `Rails` module without the rails gem.
+- The command line now loads the environment the application would, when it runs with
+  `bundle exec` in the application's directory. With the rails gem in the bundle that is
+  `Rails.env`, which reads `RAILS_ENV` before `RACK_ENV`, where the command line read `RACK_ENV`
+  first, so the two could load different keys when both were set.
 - An encrypted `:date`, `:datetime` or `:time` attribute can now be assigned from a `date_select`,
   `datetime_select` or `time_select` form helper. Issue #62: those helpers submit one field per part
   of the date, which Active Record collects into a Hash keyed by parameter position and assigns in

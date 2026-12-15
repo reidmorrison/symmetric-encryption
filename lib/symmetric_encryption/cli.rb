@@ -117,7 +117,8 @@ module SymmetricEncryption
 
         opts.on "-E", "--env ENVIRONMENT",
                 "Environment to use in the config file. " \
-                "Default: SYMMETRIC_ENCRYPTION_ENV || RACK_ENV || RAILS_ENV || 'development'" do |environment|
+                "Default: SYMMETRIC_ENCRYPTION_ENV, otherwise Rails.env when the rails gem is installed, " \
+                "otherwise RACK_ENV || RAILS_ENV || 'development'" do |environment|
           @environment = environment
         end
 

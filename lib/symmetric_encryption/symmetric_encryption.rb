@@ -451,8 +451,8 @@ module SymmetricEncryption
   #    Rails.root in a Rails application. See `Config.default_file_name`.
   #  environment:
   #    Which environments config to load. Usually: production, development, etc.
-  #    Default: `SYMMETRIC_ENCRYPTION_ENV`, otherwise Rails.env, RACK_ENV, RAILS_ENV or
-  #    development. See `Config.default_env`.
+  #    Default: `SYMMETRIC_ENCRYPTION_ENV`, otherwise Rails.env when the rails gem is loaded,
+  #    otherwise RACK_ENV, RAILS_ENV or development. See `Config.default_env`.
   def self.load!(file_name = nil, env = nil)
     Config.load!(file_name: file_name, env: env)
   end

@@ -169,8 +169,8 @@ SymmetricEncryption.load!("config/symmetric-encryption.yml", "production")
 
 The file defaults to `SYMMETRIC_ENCRYPTION_CONFIG`, otherwise `config/symmetric-encryption.yml`, in
 `Rails.root` in a Rails application and in the current directory outside one. The environment defaults
-to `SYMMETRIC_ENCRYPTION_ENV`, otherwise `Rails.env`, or `RACK_ENV` or `RAILS_ENV` outside Rails, and
-`development` when none of them is set. The railtie and the `symmetric-encryption` command use the same
+to `SYMMETRIC_ENCRYPTION_ENV`, otherwise `Rails.env` when the rails gem is loaded, even outside a Rails
+application, otherwise `RACK_ENV` or `RAILS_ENV`, and `development` when none of them is set. The railtie and the `symmetric-encryption` command use the same
 defaults.
 
 ## SymmetricEncryption.random_password

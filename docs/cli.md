@@ -27,7 +27,10 @@ result to the environments that need it.
 ## Step 1: Point it at your configuration
 
 The command reads `config/symmetric-encryption.yml` in the current directory, for the environment in
-`SYMMETRIC_ENCRYPTION_ENV`, `RACK_ENV` or `RAILS_ENV`, defaulting to `development`.
+`SYMMETRIC_ENCRYPTION_ENV`, otherwise `Rails.env` when the rails gem is installed, otherwise `RACK_ENV`
+or `RAILS_ENV`, defaulting to `development`. These are the defaults the application itself uses, as
+long as the command runs with `bundle exec` in the application's directory, so that it loads the same
+gems. Otherwise pass `--env`.
 
 Override either per invocation:
 
