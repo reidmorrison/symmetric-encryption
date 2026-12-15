@@ -205,7 +205,10 @@ This project adheres to [Semantic Versioning](http://semver.org/).
     with the default chunk size. Supply `chunk_size` to change it, a power of two from 1 KB to
     16 MB, or `--chunk-size` on the command line, for the files that `--encrypt` and `--re-encrypt`
     write. Any other size is refused when the writer is created, before anything is written. The
-    reader takes it from the header.
+    reader takes it from the header. Only an authenticated cipher writes chunks, so any other
+    cipher ignores `chunk_size`, but it still refuses a size that cannot be used. Code that passes
+    one therefore fails under `aes-256-cbc` straight away, rather than on the day the application
+    moves to `aes-256-gcm`.
 
   Reading decrypts a whole chunk and holds it, handing out whatever the caller asks for, so
   `read`, `read(count)`, `gets` and `each_line` are unchanged, and only one chunk is held in

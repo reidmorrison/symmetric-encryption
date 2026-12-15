@@ -618,6 +618,18 @@ class ChunkedStreamTest < Minitest::Test
         assert_empty output.string
       end
 
+      # So that a caller can pass along a chunk size it was not given, rather than leave it out.
+      it "is the default when the writer is given nil" do
+        data   = OpenSSL::Random.random_bytes(SymmetricEncryption::Header::DEFAULT_CHUNK_SIZE + 1)
+        output = StringIO.new
+        SymmetricEncryption::Writer.open(output, chunk_size: nil, compress: false) { |file| file.write(data) }
+        header = SymmetricEncryption::Header.new
+        header.parse(output.string)
+
+        assert_equal SymmetricEncryption::Header::DEFAULT_CHUNK_SIZE, header.chunk_size
+        assert_equal data, SymmetricEncryption::Reader.read(StringIO.new(output.string)).b
+      end
+
       it "round trips through the header" do
         header = SymmetricEncryption::Header.new(version: the_cipher.version, iv: "1234567", chunk_size: 4096)
 

@@ -102,7 +102,7 @@ module SymmetricEncryption
         temp_file_name = ::File.join(::File.dirname(file_name), "__re_encrypting_#{::File.basename(file_name)}")
         SymmetricEncryption::Reader.open(file_name) do |source|
           SymmetricEncryption::Writer.encrypt(
-            source: source, target: temp_file_name, compress: true, version: version, **writer_options
+            source: source, target: temp_file_name, compress: true, version: version, chunk_size: chunk_size
           )
         end
         File.delete(file_name)
@@ -153,11 +153,6 @@ module SymmetricEncryption
           count = re_encrypt_contents(file_name)
           puts "Re-encrypted #{count} encrypted value(s) in: #{file_name}" if count.positive?
         end
-      end
-
-      # Only the chunk size when it was supplied, so that the Writer's own default applies otherwise.
-      def writer_options
-        chunk_size ? {chunk_size: chunk_size} : {}
       end
 
       def regexp
