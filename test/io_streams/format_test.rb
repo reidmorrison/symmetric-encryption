@@ -72,6 +72,18 @@ class IOStreamsFormatTest < Minitest::Test
         assert_equal ["first line", "second line"], lines
       end
 
+      # IOStreams v3.0 does not wrap the stream that a format's writer yields, which with compress: false
+      # takes only #write and #<<, so files.md points to writer(:line) for lines.
+      it "writes and reads a line at a time without compressing" do
+        ::IOStreams.path(file_name).option(:enc, compress: false).writer(:line) do |io|
+          io << "first line"
+          io << "second line"
+        end
+
+        refute_predicate header_of(File.binread(file_name)), :compressed?
+        assert_equal "first line\nsecond line\n", ::IOStreams.path(file_name).read
+      end
+
       it "writes with the options set on the path" do
         ::IOStreams.path(file_name).option(:enc, compress: false, cipher_name: "aes-256-gcm", chunk_size: 1024).write(plain)
         header = header_of(File.binread(file_name))

@@ -101,6 +101,13 @@ class IOStreamsReaderTest < Minitest::Test
         assert_kind_of ::IOStreams::Errors::MissingKey, error
       end
 
+      it "is MissingKey for data without a header, read with a version that is not configured" do
+        encrypted = encrypt(plain, compress: false, header: false, random_key: false, random_iv: false)
+
+        error = assert_raises(SymmetricEncryption::UnknownVersionError) { decrypt(encrypted, version: 99) }
+        assert_kind_of ::IOStreams::Errors::MissingKey, error
+      end
+
       it "is MissingKey when no cipher is configured" do
         encrypted = fixture("default.csv.enc")
         primary   = SymmetricEncryption.cipher
@@ -164,6 +171,23 @@ class IOStreamsReaderTest < Minitest::Test
 
           assert_kind_of ::IOStreams::Errors::Corrupt, error
           assert_equal "The encrypted data is empty", error.message
+        end
+
+        it "is Corrupt when no cipher is configured" do
+          primary = SymmetricEncryption.cipher
+          begin
+            SymmetricEncryption.cipher = nil
+            error = assert_raises(::IOStreams::Errors::StreamFailure) { decrypt("") }
+          ensure
+            SymmetricEncryption.cipher = primary
+          end
+
+          assert_kind_of ::IOStreams::Errors::Corrupt, error
+        end
+
+        it "is Corrupt for a version that is not configured" do
+          error = assert_raises(::IOStreams::Errors::StreamFailure) { decrypt("", version: 99) }
+          assert_kind_of ::IOStreams::Errors::Corrupt, error
         end
 
         it "never calls the block" do

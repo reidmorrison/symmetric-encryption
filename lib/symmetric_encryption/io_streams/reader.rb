@@ -87,9 +87,9 @@ module SymmetricEncryption
       #
       # Raises the gem's exceptions, tagged with the kind of failure, see `.failure_kind`. Raises
       # `::IOStreams::Errors::StreamFailure`, tagged as `::IOStreams::Errors::Corrupt`, for empty
-      # data, which the writer never writes: encrypting nothing still writes a header, and under
-      # an authenticated cipher an auth tag. It is what a write that failed before finishing its
-      # stream leaves behind, see `SymmetricEncryption::Writer#abandon`.
+      # data, which the writer never writes, whatever the ciphers: encrypting nothing still writes
+      # a header, and under an authenticated cipher an auth tag. It is what a write that failed
+      # before finishing its stream leaves behind, see `SymmetricEncryption::Writer#abandon`.
       def self.stream(input_stream, buffer_size: 16_384, version: nil)
         input      = Input.new(input_stream)
         reader     = tag_failure { open_reader(input, buffer_size, version) }
@@ -109,16 +109,18 @@ module SymmetricEncryption
 
       # Returns [SymmetricEncryption::Reader] the reader of the input, once it has read the header.
       #
-      # Raises `::IOStreams::Errors::StreamFailure` when the input holds no data at all, which an
-      # authenticated cipher reports as data that it cannot decrypt, and any other cipher reads as
-      # a stream that holds nothing.
+      # Raises `::IOStreams::Errors::StreamFailure` when the input holds no data at all, in place of
+      # what the gem makes of it: an authenticated cipher reports it as data that it cannot decrypt,
+      # any other cipher reads it as a stream that holds nothing, and without a cipher of the version
+      # it raises a `ConfigError`. The gem reads the header before it looks for a cipher, so an
+      # exception before anything was read is one about empty data.
       def self.open_reader(input, buffer_size, version)
         reader = ::SymmetricEncryption::Reader.new(input, buffer_size: buffer_size, version: version)
         return reader if input.read?
 
         reader.close(false)
         raise_empty
-      rescue ::SymmetricEncryption::DecryptionError
+      rescue ::SymmetricEncryption::DecryptionError, ::SymmetricEncryption::ConfigError
         raise if input.read?
 
         raise_empty

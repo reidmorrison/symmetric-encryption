@@ -29,6 +29,8 @@ gem "highline"
 gem "aws-sdk-kms"
 
 # Soft dependency, only loaded when IOStreams reads or writes a .enc file, see
-# lib/symmetric_encryption/io_streams.rb. Needs Ruby 3.3 or later, so the rails_7.2 appraisal, which CI
-# runs on Ruby 3.2, leaves it out, and the tests in test/io_streams skip themselves.
-gem "iostreams", ">= 3.0"
+# lib/symmetric_encryption/io_streams.rb. Needs Ruby 3.3 or later, which this gem does not, so it is
+# left out below that, and the tests in test/io_streams skip themselves. Appraisal evaluates this
+# when it generates gemfiles/, so the Appraisals name it for each appraisal, and the rails_7.2
+# appraisal, which CI runs on Ruby 3.2, removes it.
+gem "iostreams", ">= 3.0" if RUBY_VERSION >= "3.3"

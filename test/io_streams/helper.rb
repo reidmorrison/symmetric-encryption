@@ -8,7 +8,8 @@ module IOStreamsTestHelper
   FILES = File.join(__dir__, "files")
 
   # Returns [true|false] whether the iostreams gem is in the bundle. It needs Ruby 3.3 or later, so the
-  # rails_7.2 appraisal, which CI runs on Ruby 3.2, leaves it out, and then these tests skip themselves.
+  # Gemfile leaves it out on Ruby 3.2, as does the rails_7.2 appraisal, which CI runs on Ruby 3.2, and
+  # then these tests skip themselves.
   def self.available?
     return @available unless @available.nil?
 

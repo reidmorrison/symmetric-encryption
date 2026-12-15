@@ -416,14 +416,15 @@ IOStreams also tags it with the kind of failure, so that it can be rescued the s
 format failed:
 
 * `IOStreams::Errors::MissingKey` when no cipher is configured, a `SymmetricEncryption::ConfigError`,
-  or the header names a version that no cipher has, a `SymmetricEncryption::UnknownVersionError`.
+  or none has the version that the header names, or that `version` names for data without a
+  header, a `SymmetricEncryption::UnknownVersionError`.
 * `IOStreams::Errors::Corrupt` when the data cannot be decrypted, a
   `SymmetricEncryption::DecryptionError`: it is not encrypted, or it was damaged, cut short or
   changed, or encrypted with another key under the same version. Also for compressed data that
   cannot be decompressed, a `Zlib::Error`, which is how damage shows under a cipher that is not
   authenticated, such as `aes-256-cbc`. Also for an empty file, an
-  `IOStreams::Errors::StreamFailure`, since the writer never leaves one unless writing failed part
-  way through, see [Who closes what](#who-closes-what).
+  `IOStreams::Errors::StreamFailure`, whatever the ciphers, since the writer never leaves one unless
+  writing failed part way through, see [Who closes what](#who-closes-what).
 
 ~~~ruby
 begin
@@ -452,6 +453,10 @@ gem's format under IOStreams v3.0, register it once both gems are loaded:
 ~~~ruby
 IOStreams.register_extension(:enc, SymmetricEncryption::IOStreams::Format)
 ~~~
+
+IOStreams v3.0 hands a writer block the stream that the format yields as it is, where v3.1 wraps
+it. With `compress: false` that stream only takes `write` with one argument, and `<<`, so write
+lines with `writer(:line)` in place of calling `puts` on it.
 
 `SymmetricEncryption::IOStreams` needs IOStreams v3.0 or later, which needs Ruby 3.3 or later.
 
