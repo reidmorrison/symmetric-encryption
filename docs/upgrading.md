@@ -229,19 +229,22 @@ When the block given to `Writer.open` raised, the stream was finished anyway, so
 written before the exception read back as the whole file, and under an authenticated cipher even
 passed authentication. `Writer.encrypt` and `Writer.write` did the same when copying failed part way
 through. The stream is now abandoned instead: nothing more is written, and the file or stream is
-closed. Reading a chunked stream back then raises, data that fitted in one chunk leaves an empty
-file, and under `aes-256-cbc` the stream is left without its final block. Code that rescued the
+closed. Under an authenticated cipher such as `aes-256-gcm`, reading a chunked stream back then
+raises, and data that fitted in one chunk leaves an empty file. Under `aes-256-cbc` the stream is
+left without its final block, so reading it back either fails or returns less than was written,
+possibly nothing, since data still held by compression is never written. Code that rescued the
 exception and went on to use the partial file has to write the file again. A `break` or `return`
 out of the block still finishes the stream. See
 [Who closes what](files.html#who-closes-what).
 
 `Writer#write` raises `IOError` once the writer is closed, as `IO#write` does. It used to accept the
-data without writing it to the file, or under `aes-256-cbc` wrote it after the end of the stream,
-which left the file unreadable.
+data, and then either never wrote it to the file or, under `aes-256-cbc`, could write it after the
+end of the stream, which left the file unreadable.
 
 `Reader.open` with a block no longer closes a stream that was passed to it when the data after the
-header is not valid gzip. It leaves a stream it did not open to the caller in every case, so close
-it yourself.
+header is not valid gzip. Whenever opening fails, a stream it did not open is now left to the
+caller, so close it yourself. Once the block runs, `Reader.open` still closes the stream when the
+block finishes, as before.
 
 ### Command line changes
 
