@@ -58,7 +58,7 @@ here one step at a time.
 * [Files](https://encryption.reidmorrison.com/files.html): encrypted files and streams.
 * [Command Line](https://encryption.reidmorrison.com/cli.html): the `symmetric-encryption` command.
 * [Key Rotation](https://encryption.reidmorrison.com/key_rotation.html): introducing a new key without downtime.
-* [Security](https://encryption.reidmorrison.com/security.html): authenticated encryption and PCI compliance.
+* [Security](https://encryption.reidmorrison.com/security.html): authenticated encryption, post-quantum security and PCI compliance.
 * [Upgrading](https://encryption.reidmorrison.com/upgrading.html): what changes between major versions.
 * [API](https://encryption.reidmorrison.com/api.html): the method reference.
 

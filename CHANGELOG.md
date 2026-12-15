@@ -483,6 +483,13 @@ This project adheres to [Semantic Versioning](http://semver.org/).
   `Writer.open` an already open stream rather than a file name, so the compression default it
   reaches is unaffected, and its own streams were already being closed by the layer above.
 
+- The [Security Guide](https://encryption.reidmorrison.com/security.html#post-quantum-security)
+  now says where Symmetric Encryption stands against quantum computers. AES with a 256 bit key
+  needs no replacement: what is at risk is the public key cryptography that carries keys to the
+  servers. It recommends a 256 bit cipher, retiring a `private_rsa_key` from before v4, and a
+  post-quantum key exchange wherever keys cross a network, and says how to check that the AWS
+  and Google Cloud keystores get one.
+
 ### Fixed
 
 - `SymmetricEncryption.load!` and `SymmetricEncryption::Config` now honor `SYMMETRIC_ENCRYPTION_ENV`

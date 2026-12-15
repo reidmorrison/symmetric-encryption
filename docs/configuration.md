@@ -442,6 +442,9 @@ decrypt everything encrypted with that key, so use a keystore in production.
 | `aes-256-cbc` | 32 bytes | 16 bytes |
 | `aes-256-gcm` | 32 bytes | 12 bytes, not used to encrypt |
 
+Give a new key a 256 bit cipher. The 128 and 192 bit ones are listed for configurations that
+already use them: see [Post-quantum security](security.html#post-quantum-security).
+
 A random binary key cannot be written into YAML as an ordinary quoted string. Most of its bytes are
 not printable, and an escape such as `"\xB1"` is read back as the *character* `U+00B1`, which is two
 bytes in UTF-8 rather than the single byte intended. Base64 encode the key instead and let YAML decode
