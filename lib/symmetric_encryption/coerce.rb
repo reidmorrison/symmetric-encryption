@@ -59,13 +59,15 @@ module SymmetricEncryption
       #
       # The YAML errors do not quote the data. Psych::DisallowedClass names the class in a YAML
       # tag, which `to_yaml` writes from the application's own classes rather than from the data.
-      raise(
-        e.class,
+      #
+      # Built before it is raised, since JRuby 10.0 refuses `raise` given a backtrace as well as
+      # `cause:`, with an ArgumentError whose cause is the original error, message and all.
+      error = e.class.exception(
         "The decrypted value could not be converted to #{type.inspect}. It is left out of this message, since it " \
-        "was encrypted.",
-        e.backtrace,
-        cause: nil
+        "was encrypted."
       )
+      error.set_backtrace(e.backtrace)
+      raise(error, cause: nil)
     end
 
     # Coerce the value into the string that is then encrypted.
