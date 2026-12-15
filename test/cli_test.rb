@@ -32,7 +32,7 @@ module SymmetricEncryption
       end
 
       # Generates a new config file with keys for the supplied environments.
-      def generate_config(*environments, key_permissions: nil)
+      def generate_config(*environments, key_permissions: nil, cipher_name: nil)
         environments = %i[test preprod production] if environments.empty?
         args         =
           %W[--generate
@@ -41,7 +41,16 @@ module SymmetricEncryption
              --app-name tester
              --environments #{environments.join(',')}]
         args += ["--key-permissions", key_permissions] if key_permissions
+        args += ["--cipher-name", cipher_name] if cipher_name
         capture_io { CLI.new(args).run! }
+      end
+
+      def rotate_keys(*args)
+        capture_io { CLI.new(%W[--rotate-keys --config #{config_file_name} --app-name tester] + args).run! }
+      end
+
+      def ciphers_for(environment)
+        Config.read_file(config_file_name)[environment][:ciphers]
       end
 
       def versions_for(environment)
@@ -61,7 +70,8 @@ module SymmetricEncryption
           cli = CLI.new(%w[--generate])
 
           assert_equal "symmetric-encryption", cli.app_name
-          assert_equal "aes-256-gcm", cli.cipher_name
+          # Each command has its own default, see "--generate" and "--rotate-keys" below.
+          assert_nil cli.cipher_name
           assert_equal :file, cli.keystore
           assert_equal "#{Dir.home}/.symmetric-encryption", cli.key_path
           refute cli.rolling_deploy
@@ -161,6 +171,12 @@ module SymmetricEncryption
           end
         end
 
+        it "generates aes-256-gcm keys unless another cipher is supplied" do
+          generate_config(:production)
+
+          assert_equal "aes-256-gcm", ciphers_for(:production).first[:cipher_name]
+        end
+
         it "creates the key files with the supplied permissions" do
           generate_config(:production, key_permissions: "0644")
 
@@ -220,6 +236,42 @@ module SymmetricEncryption
           assert_equal 2, cipher[:version]
           assert_equal "0644", cipher[:permissions]
           assert_equal "100644", File.stat(cipher[:key_filename]).mode.to_s(8)
+          assert Config.load!(file_name: config_file_name, env: "production")
+        end
+
+        # The documented way to move an existing application to an authenticated cipher.
+        it "moves to the supplied cipher, keeping the current key to read what it encrypted" do
+          generate_config(:production, cipher_name: "aes-256-cbc")
+          Config.load!(file_name: config_file_name, env: "production")
+          encrypted = SymmetricEncryption.encrypt("Hello World")
+
+          rotate_keys("--cipher-name", "aes-256-gcm")
+
+          assert_equal([["aes-256-gcm", 2], ["aes-256-cbc", 1]], ciphers_for(:production).map { |c| [c[:cipher_name], c[:version]] })
+
+          Config.load!(file_name: config_file_name, env: "production")
+
+          assert_equal "Hello World", SymmetricEncryption.decrypt(encrypted)
+          assert_equal "aes-256-gcm", SymmetricEncryption.cipher.cipher_name
+        end
+
+        it "keeps the cipher of the current key unless another is supplied" do
+          generate_config(:production, cipher_name: "aes-256-cbc")
+          rotate_keys
+
+          assert_equal(%w[aes-256-cbc aes-256-cbc], ciphers_for(:production).map { |c| c[:cipher_name] })
+        end
+
+        # Every cipher has to share an encoding, which the configuration is checked for when it loads.
+        it "keeps the encoding of the current key, so that the rotated file still loads" do
+          generate_config(:production)
+          config                                         = Config.read_file(config_file_name)
+          config[:production][:ciphers].first[:encoding] = :base16
+          Config.write_file(config_file_name, config)
+
+          rotate_keys
+
+          assert_equal(%i[base16 base16], ciphers_for(:production).map { |c| c[:encoding] })
           assert Config.load!(file_name: config_file_name, env: "production")
         end
 

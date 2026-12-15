@@ -21,7 +21,6 @@ module SymmetricEncryption
       @config_file_path = File.expand_path(ENV["SYMMETRIC_ENCRYPTION_CONFIG"] || "config/symmetric-encryption.yml")
       @app_name         = "symmetric-encryption"
       @key_path         = "#{Dir.home}/.symmetric-encryption"
-      @cipher_name      = "aes-256-gcm"
       @rolling_deploy   = false
       @prompt           = false
       @force            = false
@@ -186,7 +185,7 @@ module SymmetricEncryption
 
         opts.on "-C", "--cipher-name NAME",
                 "Name of the cipher to use when generating a new config file, or when rotating keys. " \
-                "Default: aes-256-gcm" do |name|
+                "Default: aes-256-gcm when generating, and the cipher of the current key when rotating." do |name|
           @cipher_name = name
         end
 
@@ -256,9 +255,9 @@ module SymmetricEncryption
       self.environments ||= %i[development test release production]
       args = {
         app_name:     app_name,
-        environments: environments,
-        cipher_name:  cipher_name
+        environments: environments
       }
+      args[:cipher_name] = cipher_name if cipher_name
       args[:key_path]    = key_path if key_path
       args[:regions]     = regions if regions && !regions.empty?
       args[:permissions] = key_permissions if key_permissions && !key_permissions.empty?
@@ -287,6 +286,7 @@ module SymmetricEncryption
         app_name:       app_name,
         rolling_deploy: rolling_deploy,
         keystore:       keystore,
+        cipher_name:    cipher_name,
         key_path:       (key_path if key_path_supplied),
         regions:        regions
       )

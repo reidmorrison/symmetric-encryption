@@ -131,6 +131,56 @@ module SymmetricEncryption
           assert_equal SymmetricEncryption::Keystore.dev_config, key_rotation[:test]
         end
 
+        it "generates the new keys for the cipher of the current ones" do
+          assert_equal(%w[aes-128-cbc aes-128-cbc], key_rotation[:production][:ciphers].map { |c| c[:cipher_name] })
+        end
+
+        it "does not override the encoding defaults when they were not set" do
+          cipher = key_rotation[:production][:ciphers].first
+
+          refute cipher.key?(:encoding), cipher.inspect
+          refute cipher.key?(:always_add_header), cipher.inspect
+        end
+
+        describe "to another cipher" do
+          let :key_rotation do
+            SymmetricEncryption::Keystore.rotate_keys!(
+              config,
+              environments: environments,
+              app_name:     "tester",
+              cipher_name:  "aes-256-gcm"
+            )
+          end
+
+          # The current key stays, so that what it encrypted is still readable.
+          it "generates the new keys for that cipher, ahead of the current ones" do
+            (environments - %i[development test]).each do |env|
+              ciphers = key_rotation[env][:ciphers]
+
+              assert_equal([["aes-256-gcm", 2], ["aes-128-cbc", 1]], ciphers.map { |c| [c[:cipher_name], c[:version]] })
+            end
+          end
+        end
+
+        # Every cipher in an environment has to share an encoding, since a value is decoded before
+        # its header says which cipher encrypted it.
+        describe "with encoding settings in the config" do
+          before do
+            (environments - %i[development test]).each do |env|
+              config[env][:ciphers].first[:encoding]          = :base16
+              config[env][:ciphers].first[:always_add_header] = false
+            end
+          end
+
+          it "carries them over to the new key" do
+            cipher = key_rotation[:production][:ciphers].first
+
+            assert_equal :base16, cipher[:encoding]
+            refute_nil cipher[:always_add_header]
+            refute cipher[:always_add_header]
+          end
+        end
+
         describe "with key file expectations in the config" do
           let :config do
             SymmetricEncryption::Keystore.generate_data_keys(

@@ -62,6 +62,12 @@ By default a new key is generated for every environment, to limit it to just pro
 The command names the environments it rotated. Development and test hold their key in the configuration file
 itself, so there is no keystore to generate a new key from and they are left unchanged.
 
+The new key uses the same cipher, `encoding` and `always_add_header` as the current one. Supply `--cipher-name`
+to move to another cipher, such as from `aes-256-cbc` to `aes-256-gcm`. The current key stays in the file after
+the new one either way, so everything it encrypted is still readable:
+
+    symmetric-encryption --rotate-keys --rolling-deploy --cipher-name aes-256-gcm --app-name my_app
+
 Copy the key file to every server in that particular environment that runs the application or uses Symmetric Encryption.
 
 If the keys for multiple environments are generated above, then move the relevant key files to the servers for that environment.

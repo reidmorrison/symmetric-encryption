@@ -588,6 +588,15 @@ This project adheres to [Semantic Versioning](http://semver.org/).
 - `--rotate-keys` and `--rotate-kek` now name the environments that were rotated, and say plainly
   when nothing was rotated instead of reporting success. The configuration file is left untouched
   in that case.
+- `--rotate-keys --cipher-name aes-256-gcm` ignored `--cipher-name` and generated another key for
+  the cipher already in use, so the documented way to move an existing application to an
+  authenticated cipher quietly kept it on `aes-256-cbc`. The new key is now generated for the
+  cipher supplied, and for the current key's cipher when none is.
+- Key rotation left a non-default `encoding` off the new key, which then encoded with the default,
+  `base64strict`, and decoded every value the current key had written the wrong way. 5.0 refuses
+  to load a configuration whose ciphers cannot read each other's encoding, so rotating one with
+  `encoding: :base16`, for example, left a file that no longer loaded. The new key keeps the
+  current key's `encoding` and `always_add_header`, as `--rotate-kek` already did.
 
 ### Fixed: AWS KMS keystore
 
