@@ -641,8 +641,13 @@ This project adheres to [Semantic Versioning](http://semver.org/).
   has not closed it.
 - `Writer#flush` returned the result of flushing the stream beneath it, which for an `IO` is that
   stream itself, so `writer.flush.puts(line)` wrote the line unencrypted into the middle of the
-  encrypted output, which then failed to decrypt. It now returns the writer, as `IO#flush` returns
-  the `IO`. `Writer.open` yields the writer itself when `compress: false`.
+  encrypted output. That output then failed to decrypt, or under `aes-256-cbc` could decrypt
+  without an error into the wrong data. Code that called `flush` on a writer from `Writer.new`, or
+  from `Writer.open` with `compress: false`, which yields the writer itself, was affected. With
+  compression `Writer.open` yields a `Zlib::GzipWriter`, whose `flush` never returns the stream
+  beneath it. `Writer#flush` now returns the writer, as `IO#flush` returns the `IO`, and
+  `Reader#flush` returns the reader, where it returned the stream beneath it, which read the
+  encrypted data.
 - `Writer.open` and `Reader.open` left open the file they had opened from a file name when they
   failed before handing over the writer or reader, for example on a `version:` that is not
   configured, a chunk size that cannot be used, a misspelt keyword, or a file encrypted with a key

@@ -437,8 +437,7 @@ module SymmetricEncryption
     # Returns [SymmetricEncryption::Writer] self, as IO#flush returns the IO, never the stream beneath
     # it, which anything written to would reach unencrypted.
     def flush
-      @ios.flush
-      self
+      tap { @ios.flush }
     end
 
     # Returns [true|false] whether this stream is closed.

@@ -400,9 +400,11 @@ class ReaderTest < Minitest::Test
         FileUtils.rm_f(@file_name)
       end
 
-      it "#flush delegates to the stream" do
+      # Reading from the stream beneath it would return the encrypted data.
+      it "#flush returns the reader, as IO#flush returns the IO, never the stream beneath it" do
         SymmetricEncryption::Reader.open(@file_name) do |file|
-          refute_nil file.flush
+          assert_same file, file.flush
+          assert_equal @data_str, file.flush.read
         end
       end
 
