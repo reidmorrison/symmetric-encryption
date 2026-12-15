@@ -138,8 +138,10 @@ chmod 0400 ~/.symmetric-encryption/*
 ~~~
 
 Leave the directory itself at `0700`. A directory needs execute permission to be entered, so a
-recursive `chmod -R 0400` locks the owner out of the key files too. Make the files read only
-**after** running `symmetric-encryption`, not before, since it cannot overwrite a read only file.
+recursive `chmod -R 0400` locks the owner out of the key files too. Run the `chmod` again after
+`--rotate-keys` or `--rotate-kek`, which write new key files with the first of the permissions the
+configuration allows, `0600` by default, and keep any key file they replace alongside it, renamed
+with a timestamp suffix.
 
 To meet PCI compliance these steps are performed by an operations administrator, not by a developer.
 Developers should never have copies of production key files. See [Security](security.html).

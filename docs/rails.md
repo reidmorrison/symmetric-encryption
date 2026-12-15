@@ -234,7 +234,9 @@ report this.
 Changing the column type to `string` is not enough on its own: the values already in the column are
 unencrypted, and reading one back through the encrypted attribute raises
 `OpenSSL::Cipher::CipherError`, or `SymmetricEncryption::CipherError` under `aes-256-gcm`, which
-finds no header. Encrypt them as part of the migration:
+finds no header. A single digit does not even raise: it is too short to decode as base64,
+and reads back as an empty string, even for an attribute declared with `type: :integer`. Encrypt
+them as part of the migration:
 
 ~~~ruby
 class EncryptPersonAge < ActiveRecord::Migration[8.0]

@@ -82,9 +82,10 @@ it is an empty string.
 
 Raises `OpenSSL::Cipher::CipherError` when the value cannot be decrypted, which under an
 authenticated cipher includes a value whose auth tag does not match. Raises
-`SymmetricEncryption::CipherError` when no configured cipher has the version the header asks for,
-and, under an authenticated cipher, when the value is refused before its auth tag can be checked,
-such as a value with no header or a header with no auth tag.
+`SymmetricEncryption::CipherError` when the header cannot be used: it is damaged, it names a
+version that no configured cipher has, or it disagrees with the cipher about authentication, such
+as a value with no header or no auth tag under `aes-256-gcm`, or one with an auth tag under
+`aes-256-cbc`. Rescue both to handle any value that cannot be decrypted, as `try_decrypt` does.
 
 **Decryption never falls back to another cipher when one fails.** Decrypting with the wrong key can
 quietly succeed and return meaningless data, so a failure is reported rather than guessed at.

@@ -108,7 +108,7 @@ secondary. Re-encrypt the older data with the authenticated cipher, see
 [Key rotation](key_rotation.html), and then remove the `aes-256-cbc` cipher from the
 configuration.
 
-## Encrypted values are always larger
+## How much larger encrypted values are
 
 An authenticated value always carries a header, whatever `always_add_header` is set to, because
 that is where the auth tag lives. The header is 38 bytes: 6 bytes of header, 2 + 12 bytes of
