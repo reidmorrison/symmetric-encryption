@@ -483,6 +483,11 @@ class ChunkedStreamTest < Minitest::Test
         assert_equal "chunk zero", the_stream.decrypt(0, the_first_chunk, last: false)
       end
 
+      # Something JRuby's OpenSSL refuses to be given, unlike MRI's.
+      it "round trips an empty chunk" do
+        assert_equal "", the_stream.decrypt(0, the_stream.encrypt(0, "", last: true), last: true)
+      end
+
       it "adds only the auth tag to each chunk" do
         assert_equal SymmetricEncryption::Header::AUTH_TAG_SIZE, the_first_chunk.bytesize - "chunk zero".bytesize
       end
@@ -510,6 +515,15 @@ class ChunkedStreamTest < Minitest::Test
 
         assert_raises OpenSSL::Cipher::CipherError do
           other.decrypt(0, the_first_chunk, last: false)
+        end
+      end
+
+      # Which leaves nothing to decrypt, something JRuby's OpenSSL refuses to be given, unlike MRI's.
+      it "detects a chunk cut down to its auth tag" do
+        auth_tag = the_first_chunk.byteslice(-SymmetricEncryption::Header::AUTH_TAG_SIZE..)
+
+        assert_raises OpenSSL::Cipher::CipherError do
+          the_stream.decrypt(0, auth_tag, last: false)
         end
       end
 

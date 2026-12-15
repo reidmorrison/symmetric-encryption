@@ -374,7 +374,9 @@ module SymmetricEncryption
         openssl_cipher.auth_tag  = header.auth_tag
         openssl_cipher.auth_data = header.auth_data
       end
-      result = openssl_cipher.update(data)
+      # A value cut down to its header leaves nothing to decrypt, which JRuby's OpenSSL refuses to be
+      # given. `final` then raises the same `CipherError` that MRI's does.
+      result = data.empty? ? "".b : openssl_cipher.update(data)
       result << openssl_cipher.final
       header.compressed? ? Zlib::Inflate.inflate(result) : result
     end

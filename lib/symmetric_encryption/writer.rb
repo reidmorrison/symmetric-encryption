@@ -329,6 +329,9 @@ module SymmetricEncryption
         return authenticated_write(data) if @authenticated
 
         bytes = data.to_s
+        # JRuby's OpenSSL refuses to be given nothing to encrypt.
+        return 0 if bytes.empty?
+
         @size += bytes.size
         partial = @stream_cipher.update(bytes)
         @ios.write(partial) unless partial.empty?

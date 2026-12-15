@@ -355,6 +355,30 @@ class AuthenticatedCipherTest < Minitest::Test
 
         assert_includes error.message, "not-a-cipher"
       end
+
+      # Which leaves nothing to decrypt, something JRuby's OpenSSL refuses to be given, unlike MRI's.
+      # It has to fail as any other value that cannot be decrypted does, so that `try_decrypt`
+      # returns nil rather than raising.
+      describe "a value cut down to its header" do
+        it "is refused under an authenticated cipher" do
+          offset = SymmetricEncryption::Header.new.parse(binary_value)
+
+          assert_raises OpenSSL::Cipher::CipherError do
+            the_cipher.binary_decrypt(binary_value.byteslice(0, offset))
+          end
+          assert_nil SymmetricEncryption.try_decrypt(the_cipher.encode(binary_value.byteslice(0, offset)))
+        end
+
+        it "is refused under an unauthenticated cipher" do
+          previous_value = the_previous_cipher.binary_encrypt(clear_value, random_iv: true)
+          offset         = SymmetricEncryption::Header.new.parse(previous_value)
+
+          assert_raises OpenSSL::Cipher::CipherError do
+            the_previous_cipher.binary_decrypt(previous_value.byteslice(0, offset))
+          end
+          assert_nil SymmetricEncryption.try_decrypt(the_previous_cipher.encode(previous_value.byteslice(0, offset)))
+        end
+      end
     end
 
     # A stream is authenticated a chunk at a time once there is more than one chunk of data, so

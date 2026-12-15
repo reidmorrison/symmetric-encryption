@@ -97,7 +97,9 @@ module SymmetricEncryption
     def encrypt(number, data, last:)
       openssl_cipher = cipher_for(number, last: last, direction: :encrypt)
 
-      encrypted = openssl_cipher.update(data)
+      # JRuby's OpenSSL refuses to be given nothing to encrypt, unlike MRI's. `final` still produces
+      # the auth tag.
+      encrypted = data.empty? ? "".b : openssl_cipher.update(data)
       encrypted << openssl_cipher.final
       encrypted << openssl_cipher.auth_tag(Header::AUTH_TAG_SIZE)
     end
@@ -125,7 +127,9 @@ module SymmetricEncryption
       openssl_cipher = cipher_for(number, last: last, direction: :decrypt)
       openssl_cipher.auth_tag = frame.byteslice(frame.bytesize - Header::AUTH_TAG_SIZE, Header::AUTH_TAG_SIZE)
 
-      decrypted = openssl_cipher.update(data)
+      # A frame cut down to its auth tag leaves nothing to decrypt, which JRuby's OpenSSL refuses to
+      # be given. `final` then fails the auth tag check, as it does on MRI.
+      decrypted = data.empty? ? "".b : openssl_cipher.update(data)
       decrypted << openssl_cipher.final
     end
 

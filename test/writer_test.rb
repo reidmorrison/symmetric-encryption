@@ -415,6 +415,19 @@ class WriterTest < Minitest::Test
         writer.close(false)
       end
 
+      # JRuby's OpenSSL refuses to be given nothing to encrypt, unlike MRI's.
+      it "accepts an empty string" do
+        stream = StringIO.new
+        writer = SymmetricEncryption::Writer.new(stream)
+
+        assert_equal 0, writer.write("")
+        writer.write("Hello World")
+        writer.write("")
+        writer.close(false)
+
+        assert_equal "Hello World", SymmetricEncryption::Reader.read(StringIO.new(stream.string))
+      end
+
       it "converts non string values" do
         stream = StringIO.new
         writer = SymmetricEncryption::Writer.new(stream)

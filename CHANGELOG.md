@@ -663,6 +663,9 @@ This project adheres to [Semantic Versioning](http://semver.org/).
   stack with a `SystemStackError`, which `rescue => e` does not catch, when the key it holds is
   itself encrypted with a key of its own, nested thousands of times over. No version has ever
   written a nested key.
+- On JRuby, `SymmetricEncryption.try_decrypt` raised `ArgumentError` for a value cut down to its
+  header, rather than returning `nil`, and `Writer#write` raised it when given an empty string.
+  JRuby's OpenSSL refuses to be given nothing to encrypt or decrypt, where MRI's accepts it.
 - Keys and decrypted data no longer show up in `inspect`, and so in console sessions, exceptions
   and log lines that describe an object. `SymmetricEncryption::Key` showed its key, a parsed
   `SymmetricEncryption::Header` the decrypted key of the data, `SymmetricEncryption::Reader` the
