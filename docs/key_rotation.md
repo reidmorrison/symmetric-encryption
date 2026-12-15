@@ -23,7 +23,8 @@ is being used to encrypt new values.
 The active key is the first key in the list in `symmetric-encryption.yml`. Other keys are only used to decrypt
 values that were encrypted with those keys.
 
-Encryption keys are never stored in the clear. With the file keystore, every new key comes with key encrypting
+Outside development and test, which hold their key in the configuration file, the key that encrypts data is
+never stored in the clear. With the file keystore, every new key comes with key encrypting
 keys of its own, and is written to two new key files, `.encrypted_key` and `.kekek`, next to the current ones. With
 AWS KMS or Google Cloud KMS, the new key is encrypted by the master key held in the cloud. See
 [Configuration](configuration.html#keystores).
@@ -101,9 +102,9 @@ Since the new key is the secondary key, its version must be supplied when re-enc
 
 For example, to re-encrypt yaml files:
 
-    symmetric-encryption --re-encrypt --key-version 5
+    symmetric-encryption --re-encrypt --key-version 2
     
-Where key-version `5` above must be the version of the new key generated above.
+Where key-version `2` above must be the version of the new key generated above.
 
 Note:
 * Since the keys for each environment are different, the above step must be run in each
@@ -133,27 +134,64 @@ Restart the application so that it will encrypt using the new encryption key.
 For PCI Compliance it is necessary to re-encrypt old data with the new key and
 then to destroy the old key so that it cannot be used again.
 
-Re-encrypt the attributes of a model by writing each one back through the model, once the new key
-is active:
+Re-encrypt the attributes of each model by reading each row and writing its values back through
+the model, once the new key is active:
 
 ~~~ruby
-Person.find_each do |person|
-  person.update_columns(ssn: person.ssn, email: person.email)
+Person.unscoped.in_batches do |batch|
+  batch.ids.each do |id|
+    Person.transaction do
+      person = Person.unscoped.lock.find_by(id: id)
+      next unless person # Deleted since its id was read
+
+      Person.unscoped.where(id: id).update_all(ssn: person.ssn, email: person.email)
+    end
+  end
 end
 ~~~
 
-`update_columns` writes every value it is given, whether or not it has changed, and each attribute
-encrypts it with the active key and with the options it was declared with, so an attribute declared
-with `random_iv: false` can still be queried afterwards and a compressed one stays compressed. It
-skips validations, callbacks and `updated_at`. A plain `save` does not re-encrypt anything, since it
-only writes the attributes that have changed.
+* `update_all` writes every value it is given, whether or not it has changed, and each attribute
+  encrypts it with the active key and with the options it was declared with, so an attribute
+  declared with `random_iv: false` can still be queried afterwards and a compressed one stays
+  compressed. It skips validations, callbacks and `updated_at`. A plain `save` does not
+  re-encrypt anything, since it only writes the attributes that have changed.
+* Each row is read again, locked, in the transaction that writes it back. Otherwise a change that
+  the application saves while the loop runs could be overwritten with the value read before it.
+  `with_lock` would do the same, but raises for a record that an `after_initialize` callback has
+  changed.
+* `unscoped` takes in the rows that a `default_scope` hides, such as soft deleted ones, including
+  one declared with `all_queries: true`. Left on the old key, they become unreadable once it is
+  destroyed.
+* List every encrypted attribute of every model. An attribute declared with `version:` keeps
+  encrypting with that version, so it stays on the old key until its declaration names the new one.
+
+Before removing the old key in Step 7, check that nothing is still encrypted with it. Read the
+columns as they are stored, a batch at a time, since reading them through the model would decrypt
+them:
+
+~~~ruby
+# 2 is the new key's version.
+%w[ssn email].each do |column|
+  left = 0
+  Person.unscoped.in_batches do |batch|
+    Person.connection.select_values(batch.select(column).to_sql).each do |value|
+      next if value.nil? || value.empty?
+
+      left += 1 unless SymmetricEncryption.header(value)&.version == 2
+    end
+  end
+  puts "people.#{column}: #{left} values not yet encrypted with the new key"
+end
+~~~
 
 **An attribute that is queried only finds what has been re-encrypted.** The value that `where`
 looks up is encrypted with the active key, so between activating the new key in Step 4 and
 re-encrypting, `where(email: "...")` misses every value still encrypted with the old one.
 Re-encrypt the attributes declared with `random_iv: false` straight after activating the key. A
 lookup that cannot miss anything in the meantime can search for the value as each key encrypts it,
-in SQL of its own, since `where` with a Hash would encrypt the values a second time:
+in SQL of its own, since `where` with a Hash would encrypt the values a second time. Pass the
+value as the attribute would cast it, and the attribute's own `type:` and `compress:` if it
+declares them:
 
 ~~~ruby
 # 2 is the new key's version, and 1 the old key's.
@@ -286,7 +324,13 @@ end
 Everything encrypted or decrypted inside the block uses that customer's key: Active Record
 attributes, Mongoid fields, files and streams alike. Data encrypted with the configured ciphers
 is still readable inside the block, so a customer key does not cut the application off from
-everything else it encrypted.
+everything else it encrypted, with two exceptions. A value with no header is decrypted with the
+customer's key, unless a `version:` or a `select_cipher` block names another. Only a cipher that
+is not authenticated, such as `aes-256-cbc`, writes one, when it encrypts without a random
+initialization vector or compression, and either under `always_add_header: false` or when asked
+for `header: false`.
+And every value is decoded with the customer cipher's `encoding` before its header is read, so
+the values the configured ciphers wrote have to be in an encoding it can decode.
 
 In a Rails application the natural place for it is around the request:
 

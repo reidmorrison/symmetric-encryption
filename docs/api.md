@@ -147,7 +147,13 @@ end
 Everything encrypted or decrypted inside the block uses that cipher, including Active Record
 attributes, Mongoid fields, files and streams. The configured ciphers are still searched when
 decrypting, so data encrypted before the block is still readable inside it, as long as the block's
-ciphers have versions of their own. A version is looked up among the block's ciphers first.
+ciphers have versions of their own. A version is looked up among the block's ciphers first. A
+value with no header is decrypted with the block's cipher unless a `version:` or a
+`select_cipher` block names another. Only a cipher that is not authenticated, such as
+`aes-256-cbc`, writes one, when it encrypts without a random initialization vector or
+compression, and either under `always_add_header: false` or when asked for `header: false`.
+Every value is decoded with the block's cipher's `encoding`, so a value in an encoding it cannot
+decode is not readable inside the block.
 
 Fibers started inside the block, which includes Enumerators, inherit the scope. Threads do not,
 whether they were started inside the block or before it, so handing work to another thread or a

@@ -362,7 +362,9 @@ This project adheres to [Semantic Versioning](http://semver.org/).
   Everything encrypted or decrypted inside the block uses that cipher, including Active Record
   attributes, Mongoid fields, files and streams, since all of them ask for the cipher rather than
   holding on to one. Data encrypted with the configured ciphers is still readable inside the
-  block, so a customer's own key does not cut the application off from everything else.
+  block, so a customer's own key does not cut the application off from everything else, apart
+  from values with no header, which are decrypted with the block's cipher, and values in an
+  encoding the block's cipher cannot decode.
 
   A version is a single byte, so `symmetric-encryption.yml` holds at most 256 ciphers, which is
   ample for rotating a key and nowhere near enough for one per customer. Choosing the key by what
