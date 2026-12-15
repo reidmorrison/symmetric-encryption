@@ -220,6 +220,10 @@ such as `aes-256-gcm`, `cipher_name:` can only name that same cipher, and neithe
 `random_iv:` can be `false`. Any other cipher writes no chunks and ignores `chunk_size:`, but every
 cipher refuses a size that cannot be used. See [Choosing the chunk size](security.html#choosing-the-chunk-size).
 
+`Writer#abandon` closes the underlying stream without finishing the encrypted one, for use in place
+of `close` after a failure part way through, which is what `Writer.open` does when its block
+raises. See [Who closes what](files.html#who-closes-what).
+
 ## Cipher
 
 Building a cipher by hand, rather than loading one from the configuration file:

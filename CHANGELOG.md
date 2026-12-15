@@ -497,6 +497,34 @@ This project adheres to [Semantic Versioning](http://semver.org/).
 
   The same check also matched any file name ending in a `.`, and `Writer.encrypt` still documented
   the pre v4.1.0 default of `false`. Both corrected.
+- `SymmetricEncryption::Writer.open` finished the encrypted stream when its block raised, so that
+  whatever had been written before the exception read back as if it were the whole file. Under an
+  authenticated cipher the partial file even passed authentication: finishing writes the auth tag
+  of a stream that fits in one chunk, and the last chunk of a longer one, which is what tells a
+  reader that nothing is missing. `Writer.encrypt` and `Writer.write` inherited it, so an
+  `IO.copy_stream` that failed part way through, on a source that could not be read for example,
+  left a shorter encrypted file that decrypted without complaint. Finishing also meant writing
+  again after a write had failed, on a full disk for example, and the second failure was raised in
+  place of the first.
+
+  An exception from the block now abandons the stream instead: nothing more is written, and the
+  file or stream is closed. A chunked stream then fails to read as truncated, data that fitted in
+  one chunk is not written at all, and under `aes-256-cbc` the stream is left without its final
+  block. A `break` or `return` out of the block still finishes the stream. The new
+  `Writer#abandon` does the same for a writer created with `new`. `Writer#write` now raises
+  `IOError` once the writer is closed, as `IO#write` does. It used to accept the data, and under
+  `aes-256-cbc` appended it after the end of the stream, which left the stream unreadable.
+- `Writer.open` and `Reader.open` left open the file they had opened from a file name when they
+  failed before handing over the writer or reader, for example on a `version:` that is not
+  configured, a chunk size that cannot be used, a misspelt keyword, or a file encrypted with a key
+  that is not configured. Nothing else could close it, so each failure held a file descriptor until
+  garbage collection, and `--re-encrypt`, which names each file it cannot decrypt and moves on to
+  the next, could hold one for every such file. Both now close the file before raising.
+  `Writer.open` still empties the file first, as `File.open` empties any file it opens for writing.
+
+  A stream that was passed in is left open, since it is still the caller's. `Reader.open` with a
+  block used to close one when the failure came after the header had been read, such as data that
+  is not valid gzip although the header says it is compressed, and now leaves it open in every case.
 - A key or iv of the wrong length is now rejected when the configuration is loaded, instead of by
   OpenSSL on the first encryption. `Cipher` and `Key` both raise an `ArgumentError` that names the
   cipher, the number of bytes it requires, and the number of bytes that were supplied, and points at

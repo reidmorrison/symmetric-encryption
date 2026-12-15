@@ -1,9 +1,41 @@
 require_relative "test_helper"
+require "securerandom"
 require "stringio"
 
 # Unit Test for Symmetric::EncryptedStream
 #
 class WriterTest < Minitest::Test
+  # Accepts `capacity` bytes, then fails every write the way a full disk does, counting each
+  # attempt to write after the first failure.
+  class FullStream
+    attr_reader :writes_after_full
+
+    def initialize(capacity)
+      @capacity          = capacity
+      @written           = 0
+      @full              = false
+      @writes_after_full = 0
+      @closed            = false
+    end
+
+    def write(data)
+      @writes_after_full += 1 if @full
+      @full ||= @written + data.bytesize > @capacity
+      raise(Errno::ENOSPC) if @full
+
+      @written += data.bytesize
+      data.bytesize
+    end
+
+    def close
+      @closed = true
+    end
+
+    def closed?
+      @closed
+    end
+  end
+
   describe SymmetricEncryption::Writer do
     before do
       @data = [
@@ -125,6 +157,163 @@ class WriterTest < Minitest::Test
       end
     end
 
+    describe ".open when the writer cannot be created" do
+      {
+        "a version that is not configured" => [{version: 99}, SymmetricEncryption::CipherError],
+        "a chunk size that cannot be used" => [{chunk_size: 1000}, SymmetricEncryption::CipherError],
+        "a misspelt keyword"               => [{randm_iv: false}, ArgumentError]
+      }.each_pair do |reason, (args, error_class)|
+        it "closes the file it opened, given #{reason}" do
+          File.binwrite(@file_name, "existing contents")
+          opened = files_opened_by do
+            assert_raises(error_class) do
+              SymmetricEncryption::Writer.open(@file_name, **args) { |file| file.write(@data_str) }
+            end
+          end
+
+          assert_equal 1, opened.size
+          assert_predicate opened.first, :closed?
+          # Emptied all the same, as File.open empties any file it opens for writing.
+          assert_equal 0, File.size(@file_name)
+        end
+      end
+
+      it "closes the file it opened without a block" do
+        opened = files_opened_by do
+          assert_raises(SymmetricEncryption::CipherError) { SymmetricEncryption::Writer.open(@file_name, version: 99) }
+        end
+
+        assert_predicate opened.first, :closed?
+      end
+
+      it "leaves a stream that was passed in open, since it is still the caller's" do
+        stream = StringIO.new
+        assert_raises(SymmetricEncryption::CipherError) do
+          SymmetricEncryption::Writer.open(stream, version: 99) { |file| file.write(@data_str) }
+        end
+
+        refute_predicate stream, :closed?
+      end
+    end
+
+    describe ".open when the block raises" do
+      # Larger than a chunk, and random so that compressing it cannot make it fit in one.
+      let(:the_large_data) { SecureRandom.random_bytes(100_000) }
+      let(:the_gcm_args) { {cipher_name: "aes-256-gcm", chunk_size: 1024} }
+
+      [true, false].each do |compress|
+        describe "compress: #{compress}" do
+          it "raises the exception from the block" do
+            error = assert_raises(RuntimeError) do
+              SymmetricEncryption::Writer.open(@file_name, compress: compress, **the_gcm_args) do |file|
+                file.write(the_large_data)
+                raise "from the block"
+              end
+            end
+
+            assert_equal "from the block", error.message
+          end
+
+          it "leaves a chunked stream without its last chunk, so that it reads as truncated" do
+            assert_raises(RuntimeError) do
+              SymmetricEncryption::Writer.open(@file_name, compress: compress, **the_gcm_args) do |file|
+                file.write(the_large_data)
+                raise "from the block"
+              end
+            end
+
+            assert_operator File.size(@file_name), :>, 1024
+            assert_raises(SymmetricEncryption::CipherError, OpenSSL::Cipher::CipherError) do
+              SymmetricEncryption::Reader.read(@file_name)
+            end
+          end
+
+          it "writes nothing at all when the data fits in one chunk, which is only written once finished" do
+            assert_raises(RuntimeError) do
+              SymmetricEncryption::Writer.open(@file_name, compress: compress, **the_gcm_args) do |file|
+                file.write(@data_str)
+                raise "from the block"
+              end
+            end
+
+            assert_equal 0, File.size(@file_name)
+          end
+
+          it "closes the file it opened" do
+            opened = files_opened_by do
+              assert_raises(RuntimeError) do
+                SymmetricEncryption::Writer.open(@file_name, compress: compress) do |file|
+                  file.write(@data_str)
+                  raise "from the block"
+                end
+              end
+            end
+
+            assert_predicate opened.first, :closed?
+          end
+
+          {"the configured aes-128-cbc" => {}, "aes-256-gcm" => {cipher_name: "aes-256-gcm", chunk_size: 1024}}.each_pair do |name, args|
+            describe name do
+              it "writes nothing more, and closes the stream" do
+                stream  = StringIO.new
+                written = nil
+                assert_raises(RuntimeError) do
+                  SymmetricEncryption::Writer.open(stream, compress: compress, **args) do |file|
+                    file.write(the_large_data)
+                    written = stream.string.bytesize
+                    raise "from the block"
+                  end
+                end
+
+                assert_equal written, stream.string.bytesize
+                assert_predicate stream, :closed?
+              end
+
+              # A full disk, for example. Finishing the stream would only write again.
+              it "writes nothing more after a write fails, and raises that failure" do
+                stream = FullStream.new(2_000)
+                assert_raises(Errno::ENOSPC) do
+                  SymmetricEncryption::Writer.open(stream, compress: compress, **args) do |file|
+                    file.write(the_large_data)
+
+                    flunk("The stream accepted more than its capacity")
+                  end
+                end
+
+                assert_equal 0, stream.writes_after_full
+                assert_predicate stream, :closed?
+              end
+            end
+          end
+        end
+      end
+    end
+
+    describe ".open when the block ends early" do
+      let(:the_gcm_args) { {cipher_name: "aes-256-gcm", chunk_size: 1024} }
+
+      def write_and_return(file_name, data, **args)
+        SymmetricEncryption::Writer.open(file_name, **args) do |file|
+          file.write(data)
+          return :returned
+        end
+      end
+
+      it "finishes the stream after a break" do
+        SymmetricEncryption::Writer.open(@file_name, **the_gcm_args) do |file|
+          file.write(@data_str)
+          break
+        end
+
+        assert_equal @data_str, SymmetricEncryption::Reader.read(@file_name)
+      end
+
+      it "finishes the stream after a return from the method the block is in" do
+        assert_equal :returned, write_and_return(@file_name, @data_str, **the_gcm_args)
+        assert_equal @data_str, SymmetricEncryption::Reader.read(@file_name)
+      end
+    end
+
     describe "#initialize" do
       it "requires a random iv when using a random key" do
         error = assert_raises(ArgumentError) do
@@ -211,6 +400,53 @@ class WriterTest < Minitest::Test
         writer.close(false)
 
         assert_equal "21", SymmetricEncryption::Reader.read(StringIO.new(stream.string))
+      end
+
+      # Rather than appending to a stream that has already been finished.
+      it "raises IOError once closed, as IO#write does" do
+        stream = StringIO.new
+        writer = SymmetricEncryption::Writer.new(stream)
+        writer.write(@data_str)
+        writer.close(false)
+        finished = stream.string.dup
+
+        assert_raises(IOError) { writer.write(@data_str) }
+        assert_equal finished, stream.string
+      end
+    end
+
+    describe "#abandon" do
+      it "writes nothing more, and closes the stream" do
+        stream = StringIO.new
+        writer = SymmetricEncryption::Writer.new(stream)
+        writer.write(@data_str)
+        written = stream.string.dup
+
+        writer.abandon
+
+        assert_equal written, stream.string
+        assert_predicate stream, :closed?
+        assert_predicate writer, :closed?
+      end
+
+      it "refuses writes afterwards" do
+        writer = SymmetricEncryption::Writer.new(StringIO.new)
+        writer.abandon
+
+        assert_raises(IOError) { writer.write(@data_str) }
+      end
+
+      it "does nothing once the writer is closed" do
+        stream = StringIO.new
+        writer = SymmetricEncryption::Writer.new(stream)
+        writer.write(@data_str)
+        writer.close(false)
+        finished = stream.string.dup
+
+        writer.abandon
+
+        assert_equal finished, stream.string
+        refute_predicate stream, :closed?
       end
     end
 

@@ -535,6 +535,59 @@ class ReaderTest < Minitest::Test
 
         assert_predicate reader, :closed?
       end
+
+      describe "when the stream cannot be opened" do
+        # A header naming a key version that this configuration does not have.
+        let(:the_unknown_version) { SymmetricEncryption::Header.new(version: 77).to_s + ("x" * 64) }
+
+        # Fails its auth tag check, which the reader makes before .open hands it out.
+        let(:the_tampered_data) do
+          stream = StringIO.new
+          SymmetricEncryption::Writer.open(stream, cipher_name: "aes-256-gcm", compress: false) { |file| file.write(@data_str) }
+          data = stream.string
+          data.setbyte(-1, data.getbyte(-1) ^ 0xFF)
+          data
+        end
+
+        it "closes the file it opened, when its header names a key that is not configured" do
+          File.binwrite(@file_name, the_unknown_version)
+          opened = files_opened_by do
+            assert_raises(SymmetricEncryption::CipherError) { SymmetricEncryption::Reader.open(@file_name, &:read) }
+          end
+
+          assert_equal 1, opened.size
+          assert_predicate opened.first, :closed?
+        end
+
+        it "closes the file it opened, given a misspelt keyword" do
+          File.binwrite(@file_name, the_unknown_version)
+          opened = files_opened_by do
+            assert_raises(ArgumentError) { SymmetricEncryption::Reader.open(@file_name, versoin: 2, &:read) }
+          end
+
+          assert_predicate opened.first, :closed?
+        end
+
+        it "closes the file it opened without a block, when the data fails to decrypt" do
+          File.binwrite(@file_name, the_tampered_data)
+          opened = files_opened_by do
+            assert_raises(SymmetricEncryption::CipherError, OpenSSL::Cipher::CipherError) do
+              SymmetricEncryption::Reader.open(@file_name)
+            end
+          end
+
+          assert_predicate opened.first, :closed?
+        end
+
+        it "leaves a stream that was passed in open, since it is still the caller's" do
+          stream = StringIO.new(the_tampered_data)
+          assert_raises(SymmetricEncryption::CipherError, OpenSSL::Cipher::CipherError) do
+            SymmetricEncryption::Reader.open(stream, &:read)
+          end
+
+          refute_predicate stream, :closed?
+        end
+      end
     end
 
     describe "data larger than the buffer size" do
