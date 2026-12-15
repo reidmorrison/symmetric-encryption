@@ -367,7 +367,9 @@ This project adheres to [Semantic Versioning](http://semver.org/).
   A version is a single byte, so `symmetric-encryption.yml` holds at most 256 ciphers, which is
   ample for rotating a key and nowhere near enough for one per customer. Choosing the key by what
   is in scope rather than by what is in the value removes that limit: two customers can both use
-  version 1.
+  version 200. A version is looked up among the block's ciphers first, so a customer's key needs a
+  version that no configured cipher has, and a key that replaces another needs a version of its
+  own.
 
   That is also the risk, and it is worth stating plainly. Decrypting one customer's data while
   another customer's cipher is in scope decrypts it with the wrong key, and nothing in the value

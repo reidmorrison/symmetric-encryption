@@ -146,7 +146,8 @@ end
 
 Everything encrypted or decrypted inside the block uses that cipher, including Active Record
 attributes, Mongoid fields, files and streams. The configured ciphers are still searched when
-decrypting, so data encrypted before the block is still readable inside it.
+decrypting, so data encrypted before the block is still readable inside it, as long as the block's
+ciphers have versions of their own. A version is looked up among the block's ciphers first.
 
 Fibers started inside the block, which includes Enumerators, inherit the scope. Threads do not,
 whether they were started inside the block or before it, so handing work to another thread or a
