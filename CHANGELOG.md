@@ -596,7 +596,8 @@ This project adheres to [Semantic Versioning](http://semver.org/).
   `base64strict`, and decoded every value the current key had written the wrong way. 5.0 refuses
   to load a configuration whose ciphers cannot read each other's encoding, so rotating one with
   `encoding: :base16`, for example, left a file that no longer loaded. The new key keeps the
-  current key's `encoding` and `always_add_header`, as `--rotate-kek` already did.
+  current key's `encoding`. It still always adds a header, as it did before, since the header is
+  what tells its values apart from those an `always_add_header: false` key wrote without one.
 
 ### Fixed: AWS KMS keystore
 

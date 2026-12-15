@@ -102,6 +102,16 @@ module SymmetricEncryption
     # decode with `Base64.decode64`, so either one reads what the other wrote.
     COMPATIBLE_ENCODINGS = %i[base64 base64strict].freeze
 
+    # Returns [Hash] the settings in the supplied cipher entry that another cipher for the same
+    # environment, such as a new key added by key rotation, has to share with it, leaving out
+    # those that were not set so that the defaults still apply.
+    #
+    # Every cipher in an environment has to use an encoding the others can read, as
+    # `#validate_encodings!` checks when the configuration is loaded.
+    def self.settings_shared_by_ciphers(cipher_config)
+      cipher_config.slice(:encoding).compact
+    end
+
     # Raises when the ciphers do not all use an encoding that the others can read.
     #
     # An encrypted value is decoded before its header can be read, and it is decoded with the

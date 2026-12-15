@@ -70,7 +70,8 @@ module SymmetricEncryption
     #   cipher_name: [String]
     #     If supplied, the cipher to generate the new keys for, which is how an application moves to
     #     another cipher, such as from aes-256-cbc to aes-256-gcm. The current keys stay in the
-    #     configuration, after the new one, so that what they encrypted is still readable.
+    #     configuration, so that every value they encrypted with a header, which names the key that
+    #     encrypted it, is still readable.
     #     Default: the cipher of each environment's current key.
     #
     #   key_path: [String]
@@ -83,9 +84,11 @@ module SymmetricEncryption
     # Notes:
     # * iv_filename is no longer supported and is removed when creating a new random cipher.
     #     * `iv` does not need to be encrypted and is included in the clear.
-    # * The new key keeps the current key's `encoding` and `always_add_header`. Every cipher in an
-    #   environment has to use an encoding the others can read, since a value is decoded before
-    #   its header says which cipher encrypted it.
+    # * The new key keeps what `Config.settings_shared_by_ciphers` says every cipher in an
+    #   environment has to share with the others, such as a non-default `encoding`.
+    # * The new key always adds a header, even when the current key was set not to with
+    #   `always_add_header: false`. The header is what tells the new key's values apart from the
+    #   values the current key encrypted without one.
     def self.rotate_keys!(full_config, app_name:, environments: [], rolling_deploy: false, keystore: nil,
                           cipher_name: nil, key_path: nil, regions: nil)
       full_config.each_pair do |environment, cfg|
@@ -149,10 +152,7 @@ module SymmetricEncryption
       %i[permissions owner group].each { |name| args[name] = config[name] if config.key?(name) }
       new_data_key = keystore_class.generate_data_key(**args)
 
-      # Only carry over these settings when they were set explicitly, otherwise the rewritten
-      # config file overrides the defaults with nil.
-      %i[encoding always_add_header].each { |name| new_data_key[name] = config[name] unless config[name].nil? }
-      new_data_key
+      new_data_key.merge(Config.settings_shared_by_ciphers(config))
     end
     private_class_method :next_data_key
 

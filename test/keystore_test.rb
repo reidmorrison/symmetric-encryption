@@ -152,7 +152,7 @@ module SymmetricEncryption
             )
           end
 
-          # The current key stays, so that what it encrypted is still readable.
+          # The current key stays, so that what it encrypted with a header is still readable.
           it "generates the new keys for that cipher, ahead of the current ones" do
             (environments - %i[development test]).each do |env|
               ciphers = key_rotation[env][:ciphers]
@@ -162,8 +162,6 @@ module SymmetricEncryption
           end
         end
 
-        # Every cipher in an environment has to share an encoding, since a value is decoded before
-        # its header says which cipher encrypted it.
         describe "with encoding settings in the config" do
           before do
             (environments - %i[development test]).each do |env|
@@ -172,12 +170,18 @@ module SymmetricEncryption
             end
           end
 
-          it "carries them over to the new key" do
+          # Every cipher in an environment has to share an encoding, since a value is decoded
+          # before its header says which cipher encrypted it.
+          it "carries the encoding over to the new key" do
+            assert_equal :base16, key_rotation[:production][:ciphers].first[:encoding]
+          end
+
+          # The header is what tells the new key's values apart from those the current key wrote
+          # without one.
+          it "has the new key add a header" do
             cipher = key_rotation[:production][:ciphers].first
 
-            assert_equal :base16, cipher[:encoding]
-            refute_nil cipher[:always_add_header]
-            refute cipher[:always_add_header]
+            refute cipher.key?(:always_add_header), cipher.inspect
           end
         end
 

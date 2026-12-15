@@ -129,6 +129,20 @@ module SymmetricEncryption
         end
       end
 
+      describe ".settings_shared_by_ciphers" do
+        it "is the encoding, since every cipher has to read the others' values" do
+          shared = SymmetricEncryption::Config.settings_shared_by_ciphers(
+            {cipher_name: "aes-256-cbc", encoding: :base16, always_add_header: false, version: 3}
+          )
+
+          assert_equal({encoding: :base16}, shared)
+        end
+
+        it "leaves out settings that were not set, so that the defaults still apply" do
+          assert_empty SymmetricEncryption::Config.settings_shared_by_ciphers({cipher_name: "aes-256-cbc", encoding: nil})
+        end
+      end
+
       describe "#ciphers" do
         it "builds a cipher for every entry" do
           config = SymmetricEncryption::Config.new(file_name: the_config_file_name, env: "test")

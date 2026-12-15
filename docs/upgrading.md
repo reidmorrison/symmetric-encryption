@@ -41,11 +41,16 @@ To move an existing application over, add a new key with the new cipher and keep
 secondary, which is ordinary [key rotation](key_rotation.html):
 
 ~~~
-symmetric-encryption --rotate-keys --cipher-name aes-256-gcm --environments production
+symmetric-encryption --rotate-keys --rolling-deploy --cipher-name aes-256-gcm --environments production
 ~~~
 
+`--rolling-deploy` adds the new key after the current one, so that every server can read it before
+any server writes with it. Make it the active key with `--activate-key` once it is everywhere.
+
 Values encrypted with the old key keep being read, because the cipher version travels in each
-value's header. Three things to know before switching:
+value's header. Values written without one, under `always_add_header: false`, need the extra step
+described in [Key Rotation](key_rotation.html), taken before the new key is activated. Three things
+to know before switching:
 
 * Encrypted values grow by roughly 30 bytes, since an authenticated value always carries a header
   and a 16 byte auth tag. Check any column whose length is tight.
