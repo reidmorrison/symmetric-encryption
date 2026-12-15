@@ -744,6 +744,25 @@ class WriterTest < Minitest::Test
         assert_equal "0,Jill\n1,Jack\n", SymmetricEncryption::Reader.read(StringIO.new(stream.string))
       end
 
+      # MRI's Zlib::GzipWriter writes the flush marker ahead of the gzip header, which nothing can read.
+      it "flushes before anything is written, when compressing" do
+        stream = StringIO.new(+"".b)
+        SymmetricEncryption::Writer.open(stream, close_stream: false) do |file|
+          file.flush
+          file.flush
+          file.write("0,Jill\n")
+        end
+
+        assert_equal "0,Jill\n", SymmetricEncryption::Reader.read(StringIO.new(stream.string))
+      end
+
+      it "flushes when nothing is ever written, when compressing" do
+        stream = StringIO.new(+"".b)
+        SymmetricEncryption::Writer.open(stream, close_stream: false, &:flush)
+
+        assert_equal "", SymmetricEncryption::Reader.read(StringIO.new(stream.string))
+      end
+
       it "returns the writer that .open yields without compressing" do
         stream = StringIO.new(+"".b)
         SymmetricEncryption::Writer.open(stream, compress: false, close_stream: false) do |file|

@@ -49,6 +49,16 @@ class IOStreamsWriterTest < Minitest::Test
           assert_equal "id,name\n", decrypt(output.string)
         end
 
+        it "yields a stream that flushes before anything is written, with compress: #{compress}" do
+          output = StringIO.new(+"".b)
+          writer.stream(output, compress: compress) do |io|
+            io.flush
+            io.write("id,name\n")
+          end
+
+          assert_equal "id,name\n", decrypt(output.string)
+        end
+
         it "yields a stream that takes #write and #<<, with compress: #{compress}" do
           output = StringIO.new(+"".b)
           writer.stream(output, compress: compress) do |io|
