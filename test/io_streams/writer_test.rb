@@ -49,6 +49,33 @@ class IOStreamsWriterTest < Minitest::Test
           assert_equal "id,name\n", decrypt(output.string)
         end
 
+        it "finishes when the block closes what it was given, and leaves the output open, with compress: #{compress}" do
+          output = StringIO.new(+"".b)
+          writer.stream(output, compress: compress) do |io|
+            io.write("id,name\n")
+            io.close
+          end
+
+          refute_predicate output, :closed?
+          assert_equal "id,name\n", decrypt(output.string)
+        end
+
+        # Such as the stream that IOStreams uploads to S3 through.
+        it "never closes an output stream that has no close, with compress: #{compress}" do
+          written = +"".b
+          output  = Object.new
+          output.define_singleton_method(:write) do |data|
+            written << data
+            data.bytesize
+          end
+          writer.stream(output, compress: compress) do |io|
+            io.write("id,name\n")
+            io.close
+          end
+
+          assert_equal "id,name\n", decrypt(written)
+        end
+
         it "yields a stream that flushes before anything is written, with compress: #{compress}" do
           output = StringIO.new(+"".b)
           writer.stream(output, compress: compress) do |io|

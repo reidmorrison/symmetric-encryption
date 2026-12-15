@@ -48,11 +48,12 @@ module SymmetricEncryption
     #     See `ALREADY_COMPRESSED`.
     #
     #   close_stream: [true|false]
-    #     Whether to close the stream once the block is done with it. Pass false to leave a stream
-    #     that belongs to the caller open, for the caller to close: the encrypted stream is still
-    #     finished, or abandoned, as described below. Only for a stream that was passed in, with a
-    #     block: a file this method opens is always closed, and without a block closing what is
-    #     returned closes the stream too, so either raises ArgumentError.
+    #     Whether to close the stream once the block is done with it, or once what is returned is
+    #     closed. Pass false to leave a stream that belongs to the caller open, for the caller to
+    #     close: the encrypted stream is still finished, or abandoned, as described below, and a
+    #     `close` on what the block is given, or on what is returned, finishes it and leaves the
+    #     stream open too. Passed on to `.new`. Only for a stream that was passed in: a file this
+    #     method opens is always closed, so a file name raises ArgumentError.
     #     Default: true
     #
     #   Every other keyword argument is passed on to `.new`.
@@ -95,7 +96,7 @@ module SymmetricEncryption
     #    csv << [1,2,3,4,5]
     #  end
     def self.open(file_name_or_stream, compress: nil, close_stream: true, **args, &block)
-      verify_close_stream!(file_name_or_stream, close_stream, block)
+      verify_close_stream!(file_name_or_stream, close_stream)
 
       if file_name_or_stream.is_a?(String)
         # Test the extension before the name is replaced by the open file below.
@@ -107,7 +108,7 @@ module SymmetricEncryption
       end
 
       begin
-        writer = new(file_name_or_stream, compress: compress, **args)
+        writer = new(file_name_or_stream, compress: compress, close_stream: close_stream, **args)
       rescue Exception # rubocop:disable Lint/RescueException
         # Whatever was raised, no writer took the file over, so nothing else is left to close it.
         opened&.close
@@ -152,19 +153,12 @@ module SymmetricEncryption
     end
 
     # Raises ArgumentError when `close_stream: false` cannot be honoured: for a file name, since
-    # `.open` opened that file and nothing else could close it, and without a block, since closing
-    # what is returned closes the stream beneath it too.
-    def self.verify_close_stream!(file_name_or_stream, close_stream, block)
-      return if close_stream
+    # `.open` opened that file and nothing else could close it.
+    def self.verify_close_stream!(file_name_or_stream, close_stream)
+      return if close_stream || !file_name_or_stream.is_a?(String)
 
-      if file_name_or_stream.is_a?(String)
-        raise(ArgumentError, "close_stream: false only applies to a stream that was passed in. .open always closes " \
-                             "a file it opened from a file name.")
-      end
-      return if block
-
-      raise(ArgumentError, "close_stream: false needs a block. Without one, closing what .open returns closes the " \
-                           "stream too, so call .new and #close(false) instead.")
+      raise(ArgumentError, "close_stream: false only applies to a stream that was passed in. .open always closes " \
+                           "a file it opened from a file name.")
     end
     private_class_method :verify_close_stream!
 
@@ -201,8 +195,7 @@ module SymmetricEncryption
     # Finishes the stream once the block given to `.open` is done with it, and closes the stream
     # beneath it, unless `close_stream` is false. Leaves alone a writer that the block closed itself.
     def self.finish_stream(file, writer, close_stream)
-      # Writes zlib's trailer without closing the writer, as Zlib::GzipWriter#close would, since
-      # that closes the stream beneath the writer whatever `close_stream` says.
+      # Writes zlib's trailer, and leaves the writer beneath it to be closed below.
       file.finish unless file.equal?(writer) || file.closed?
       # Also when the block finished the Zlib::GzipWriter itself, which leaves the writer beneath it
       # open, holding the final block, or under an authenticated cipher, the last chunk.
@@ -288,14 +281,22 @@ module SymmetricEncryption
     #     once the cipher is changed to an authenticated one.
     #     Default: nil : Header::DEFAULT_CHUNK_SIZE
     #
+    #   close_stream: [true|false]
+    #     Whether `#close` and `#abandon` close `ios` when not told otherwise. Pass false for a
+    #     stream that belongs to the caller, so that a `close` from code that knows this writer only
+    #     as a stream, such as the Zlib::GzipWriter that `.open` wraps around it, finishes the
+    #     encrypted stream and leaves `ios` open. `close(true)` still closes it.
+    #     Default: true
+    #
     # Marginally over the complexity limit: the branches validate the combinations of
     # random_key, random_iv and cipher_name against each other before any data is written.
     # rubocop:disable Metrics/CyclomaticComplexity
     def initialize(ios, version: nil, cipher_name: nil, header: true, random_key: true, random_iv: true,
-                   compress: false, chunk_size: nil)
+                   compress: false, chunk_size: nil, close_stream: true)
       # rubocop:enable Metrics/CyclomaticComplexity
       # Compress is only used at this point for setting the flag in the header
-      @ios = ios
+      @ios          = ios
+      @close_stream = close_stream
       raise(ArgumentError, "When :random_key is true, :random_iv must also be true") if random_key && !random_iv
       if cipher_name && !random_key && !random_iv
         raise(ArgumentError, "Cannot supply a :cipher_name unless both :random_key and :random_iv are true")
@@ -353,7 +354,8 @@ module SymmetricEncryption
     # * Flushes any unwritten data.
     # * Once an EncryptionWriter has been closed a new instance must be
     #   created before writing again.
-    # * Closes the passed in io stream or file.
+    # * Closes the passed in io stream or file, unless `close_child_stream` is false. It defaults to
+    #   the `close_stream` given to `.new`, true unless told otherwise.
     # * `close` must be called _before_ the supplied stream is closed.
     #
     # It is recommended to call SymmetricEncryption::Writer.open with a block rather than
@@ -363,7 +365,7 @@ module SymmetricEncryption
     # After a failure part way through, call `abandon` instead.
     #
     # Positional to match IO#close. Changing it to a keyword would break existing callers.
-    def close(close_child_stream = true) # rubocop:disable Style/OptionalBooleanParameter
+    def close(close_child_stream = @close_stream)
       return if closed?
 
       if @authenticated
@@ -377,7 +379,8 @@ module SymmetricEncryption
     end
 
     # Stop writing without finishing the stream, and close the stream it was writing to, unless
-    # `close_stream` is false, which leaves a stream that belongs to the caller open.
+    # `close_stream` is false, which leaves a stream that belongs to the caller open. It defaults to
+    # the `close_stream` given to `.new`, true unless told otherwise.
     #
     # Use this instead of `close` when something has gone wrong part way through. `close` finishes
     # the stream, and under an authenticated cipher, such as `aes-256-gcm`, finishing it is what
@@ -396,7 +399,7 @@ module SymmetricEncryption
     # IOError, as after `close`.
     #
     # A keyword, unlike the positional flag of `close`, which matches IO#close.
-    def abandon(close_stream: true)
+    def abandon(close_stream: @close_stream)
       return if closed?
 
       # Before closing the stream, so that the writer counts as closed even when that raises.

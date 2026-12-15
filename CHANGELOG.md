@@ -527,12 +527,16 @@ This project adheres to [Semantic Versioning](http://semver.org/).
   `Writer.open` an already open stream rather than a file name, so the compression default it
   reaches is unaffected, and its own streams were already being closed by the layer above.
 
-- `Writer.open(stream, close_stream: false)` leaves a stream that was passed in open once the block
-  is done with it, while still finishing the encrypted stream, or abandoning it when the block
-  raises. The only way to keep the stream open was `Writer.new` and `close(false)`, which gives up
-  the abandoning, so code that hands Symmetric Encryption a stream that it does not own, as
-  IOStreams does, had to do that itself. `Writer#abandon(close_stream: false)` does the same for a
-  writer created with `new`.
+- `Writer.open(stream, close_stream: false)` leaves a stream that was passed in open, for the
+  caller to close, while still finishing the encrypted stream, or abandoning it when the block
+  raises. A `close` on what the block is given, or on what `.open` returns without a block, then
+  finishes the encrypted stream and leaves the stream open too, and a stream with no `close`, such
+  as the one IOStreams uploads to S3 through, is never asked to close. The only way to keep the
+  stream open was `Writer.new` and `close(false)`, which gives up the abandoning, so code that
+  hands Symmetric Encryption a stream that it does not own, as IOStreams does, had to do that
+  itself. `Writer.new(stream, close_stream: false)` does the same for a writer created with `new`:
+  its `close` and `abandon` leave the stream open unless given `true`, as
+  `Writer#abandon(close_stream: false)` and `close(false)` do.
 
 - `SymmetricEncryption::IOStreams::Format` reads and writes `.enc` files for
   [IOStreams](https://iostreams.reidmorrison.com/), which IOStreams 3.1 and later use in place of
