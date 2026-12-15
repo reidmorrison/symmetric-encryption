@@ -236,6 +236,21 @@ module SymmetricEncryption
               SymmetricEncryption::Cipher.new(cipher_name: "aes-256-gcm", key: key, iv: "1234567890AB", version: 10)
             end
 
+            it "re-encrypts whole files in chunks of the size it was given" do
+              file_name = "#{the_test_path}/encrypted.dat"
+              data      = OpenSSL::Random.random_bytes(5_000)
+              SymmetricEncryption::Writer.write(file_name, data, version: old_version, compress: false)
+              chunked = SymmetricEncryption::Utils::ReEncryptFiles.new(version: nil, chunk_size: 1024)
+
+              capture_io { chunked.process_directory("#{the_test_path}/*.dat") }
+              header = SymmetricEncryption::Header.new
+              header.parse(File.binread(file_name))
+
+              assert_equal 1024, header.chunk_size
+              # Read back through Zlib, which does not return binary strings.
+              assert_equal data, SymmetricEncryption::Reader.read(file_name).b
+            end
+
             # Which cannot read a file without a header, so it must not be asked to when deciding
             # whether a file is itself encrypted or holds encrypted values.
             it "re-encrypts values within files" do

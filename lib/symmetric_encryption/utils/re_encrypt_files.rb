@@ -27,15 +27,22 @@ module SymmetricEncryption
     #   symmetric-encryption --re-encrypt "**/*.yml"
     class ReEncryptFiles
       attr_accessor :cipher, :version
+      attr_reader :chunk_size
 
       # Parameters:
       #   version: [Integer]
       #     Version of the encryption key to use when re-encrypting the value.
       #     Default: Default cipher ( first in the list of configured ciphers )
-      def initialize(version: SymmetricEncryption.cipher.version)
-        @version = version || SymmetricEncryption.cipher.version
+      #
+      #   chunk_size: [Integer]
+      #     The chunk size of each whole file re-encrypted with an authenticated cipher.
+      #     See `SymmetricEncryption::Writer#initialize`.
+      #     Default: the Writer's
+      def initialize(version: SymmetricEncryption.cipher.version, chunk_size: nil)
+        @version    = version || SymmetricEncryption.cipher.version
         # Raises when there is no cipher with this version.
-        @cipher  = SymmetricEncryption.cipher(@version)
+        @cipher     = SymmetricEncryption.cipher(@version)
+        @chunk_size = chunk_size
       end
 
       # Re-encrypt the supplied encrypted value with the new cipher
@@ -92,7 +99,9 @@ module SymmetricEncryption
         # Write the temp file into the same directory as the file being re-encrypted.
         temp_file_name = ::File.join(::File.dirname(file_name), "__re_encrypting_#{::File.basename(file_name)}")
         SymmetricEncryption::Reader.open(file_name) do |source|
-          SymmetricEncryption::Writer.encrypt(source: source, target: temp_file_name, compress: true, version: version)
+          SymmetricEncryption::Writer.encrypt(
+            source: source, target: temp_file_name, compress: true, version: version, **writer_options
+          )
         end
         File.delete(file_name)
         File.rename(temp_file_name, file_name)
@@ -142,6 +151,11 @@ module SymmetricEncryption
           count = re_encrypt_contents(file_name)
           puts "Re-encrypted #{count} encrypted value(s) in: #{file_name}" if count.positive?
         end
+      end
+
+      # Only the chunk size when it was supplied, so that the Writer's own default applies otherwise.
+      def writer_options
+        chunk_size ? {chunk_size: chunk_size} : {}
       end
 
       def regexp

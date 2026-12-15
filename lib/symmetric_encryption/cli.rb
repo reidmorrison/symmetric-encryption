@@ -7,7 +7,7 @@ module SymmetricEncryption
                 :keystore, :re_encrypt, :version, :output_file_name, :compress,
                 :environments, :cipher_name, :rolling_deploy, :rotate_keys, :rotate_kek, :prompt, :show_version,
                 :cleanup_keys, :activate_key, :migrate, :regions, :key_permissions, :key_path_supplied,
-                :force
+                :force, :chunk_size
 
     KEYSTORES = %i[aws heroku environment file gcp].freeze
 
@@ -113,6 +113,15 @@ module SymmetricEncryption
 
         opts.on "-Z", "--no-compress", "Does not compress the output file. [Default for encrypting strings]" do
           @compress = false
+        end
+
+        opts.on "--chunk-size BYTES", Integer,
+                "Plain text bytes in each chunk of a file encrypted with an authenticated cipher, such as " \
+                "aes-256-gcm, when encrypting or re-encrypting files. A power of two from " \
+                "#{2**Header::MIN_CHUNK_SIZE_EXPONENT} to #{2**Header::MAX_CHUNK_SIZE_EXPONENT}. " \
+                "Default: #{Header::DEFAULT_CHUNK_SIZE}" do |bytes|
+          # Refused here, before anything is read or written, whatever the command and the cipher.
+          @chunk_size = Header.verify_chunk_size!(bytes)
         end
 
         opts.on "-E", "--env ENVIRONMENT",
@@ -270,7 +279,8 @@ module SymmetricEncryption
     # Re-encrypts every file it can, and exits with an error when any of them could not be, so
     # that a script running it finds out. The files that failed have already been named.
     def run_re_encrypt
-      failed = SymmetricEncryption::Utils::ReEncryptFiles.new(version: version).process_directory(re_encrypt)
+      re_encrypt_files = SymmetricEncryption::Utils::ReEncryptFiles.new(version: version, chunk_size: chunk_size)
+      failed           = re_encrypt_files.process_directory(re_encrypt)
       return if failed.empty?
 
       puts "Could not re-encrypt #{failed.size} file(s), named above."
@@ -402,12 +412,10 @@ module SymmetricEncryption
     end
 
     def encrypt_file(input_file_name)
-      SymmetricEncryption::Writer.encrypt(
-        source:   input_file_name,
-        target:   output_file_name || $stdout,
-        compress: compress,
-        version:  version
-      )
+      args = {source: input_file_name, target: output_file_name || $stdout, compress: compress, version: version}
+      # Only when supplied, so that the Writer's own default applies otherwise.
+      args[:chunk_size] = chunk_size if chunk_size
+      SymmetricEncryption::Writer.encrypt(**args)
     end
 
     def decrypt_file(input_file_name)

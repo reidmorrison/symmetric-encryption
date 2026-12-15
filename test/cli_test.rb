@@ -72,6 +72,8 @@ module SymmetricEncryption
           assert_equal "symmetric-encryption", cli.app_name
           # Each command has its own default, see "--generate" and "--rotate-keys" below.
           assert_nil cli.cipher_name
+          # The Writer's own default applies.
+          assert_nil cli.chunk_size
           assert_equal :file, cli.keystore
           assert_equal "#{Dir.home}/.symmetric-encryption", cli.key_path
           refute cli.rolling_deploy
@@ -529,6 +531,72 @@ module SymmetricEncryption
           end
 
           assert_equal "Hello World\nSecond Line\n", File.read(decrypted_file_name)
+        end
+      end
+
+      describe "--chunk-size" do
+        let :source_file_name do
+          "#{the_test_path}/source.dat"
+        end
+
+        let :encrypted_file_name do
+          "#{the_test_path}/encrypted.dat"
+        end
+
+        # More than one chunk of the size supplied, so that the file is chunked.
+        let :the_data do
+          OpenSSL::Random.random_bytes(5_000)
+        end
+
+        # Two authenticated ciphers, so that a file encrypted with the older one is re-encrypted
+        # whole. Each command names the version, since the CLI defaults it to the cipher that was
+        # loaded before it read this file.
+        before do
+          ciphers = {2 => "A", 1 => "B"}.map do |version, letter|
+            {key: letter * 32, iv: "1234567890AB", cipher_name: "aes-256-gcm", version: version}
+          end
+          Config.write_file(config_file_name, test: {ciphers: ciphers})
+          SymmetricEncryption.load!(config_file_name, "test")
+        end
+
+        def chunk_size_of(file_name)
+          header = Header.new
+          header.parse(File.binread(file_name))
+          header.chunk_size
+        end
+
+        it "encrypts a file in chunks of the size supplied" do
+          File.binwrite(source_file_name, the_data)
+
+          capture_io do
+            CLI.new(
+              %W[--encrypt #{source_file_name} --output #{encrypted_file_name} --no-compress --chunk-size 1024
+                 --key-version 2 --config #{config_file_name} --env test]
+            ).run!
+          end
+
+          assert_equal 1024, chunk_size_of(encrypted_file_name)
+          assert_equal the_data, Reader.read(encrypted_file_name)
+        end
+
+        it "re-encrypts whole files in chunks of the size supplied" do
+          Writer.write(encrypted_file_name, the_data, version: 1, compress: false)
+
+          capture_io do
+            CLI.new(
+              %W[--re-encrypt #{the_test_path}/*.dat --chunk-size 1024 --key-version 2
+                 --config #{config_file_name} --env test]
+            ).run!
+          end
+
+          assert_equal 1024, chunk_size_of(encrypted_file_name)
+          assert_equal the_data, Reader.read(encrypted_file_name).b
+        end
+
+        it "refuses a size that cannot be used, before doing anything" do
+          error = assert_raises(CipherError) { CLI.new(%w[--encrypt --chunk-size 1000]) }
+
+          assert_includes error.message, "Chunk size 1000 is not supported"
         end
       end
 
