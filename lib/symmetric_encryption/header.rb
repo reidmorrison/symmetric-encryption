@@ -80,6 +80,23 @@ module SymmetricEncryption
       SymmetricEncryption.cipher(buffer.getbyte(MAGIC_HEADER_SIZE))
     end
 
+    # Returns [Integer] the supplied chunk size, when a header can record it: a power of two
+    # within the supported range.
+    #
+    # Raises otherwise, so that a writer can refuse a chunk size before it writes anything rather
+    # than when the data outgrows the first chunk, which is when the header recording it is made.
+    def self.verify_chunk_size!(chunk_size)
+      exponent = chunk_size.is_a?(Integer) && chunk_size.positive? && Math.log2(chunk_size)
+      return chunk_size if exponent && (exponent % 1).zero? &&
+                           exponent.between?(MIN_CHUNK_SIZE_EXPONENT, MAX_CHUNK_SIZE_EXPONENT)
+
+      raise(
+        SymmetricEncryption::CipherError,
+        "Chunk size #{chunk_size.inspect} is not supported. It has to be a power of two between " \
+        "#{2**MIN_CHUNK_SIZE_EXPONENT} and #{2**MAX_CHUNK_SIZE_EXPONENT} bytes."
+      )
+    end
+
     # Returns a magic header for this cipher instance that can be placed at
     # the beginning of a file or stream to indicate how the data was encrypted
     #
@@ -165,17 +182,7 @@ module SymmetricEncryption
 
     # Rejects a chunk size that is not a power of two within the supported range.
     def chunk_size=(chunk_size)
-      exponent = chunk_size && Math.log2(chunk_size)
-      unless exponent && (exponent % 1).zero? &&
-             exponent.between?(MIN_CHUNK_SIZE_EXPONENT, MAX_CHUNK_SIZE_EXPONENT)
-        raise(
-          SymmetricEncryption::CipherError,
-          "Chunk size #{chunk_size.inspect} is not supported. It has to be a power of two between " \
-          "#{2**MIN_CHUNK_SIZE_EXPONENT} and #{2**MAX_CHUNK_SIZE_EXPONENT} bytes."
-        )
-      end
-
-      @chunk_size = chunk_size
+      @chunk_size = self.class.verify_chunk_size!(chunk_size)
     end
 
     # Returns [SymmetricEncryption::Cipher] the cipher used to decrypt or encrypt the key

@@ -203,7 +203,8 @@ This project adheres to [Semantic Versioning](http://semver.org/).
     in the header, exactly as an encrypted string is written. No chunk overhead at all.
   - More than that is written as a chunked stream, costing 16 bytes per chunk, which is 0.02%
     with the default chunk size. Supply `chunk_size` to change it, a power of two from 1 KB to
-    16 MB. The reader takes it from the header.
+    16 MB. Any other size is refused when the writer is created, before anything is written. The
+    reader takes it from the header.
 
   Reading decrypts a whole chunk and holds it, handing out whatever the caller asks for, so
   `read`, `read(count)`, `gets` and `each_line` are unchanged, and only one chunk is held in

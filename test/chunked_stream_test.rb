@@ -598,6 +598,26 @@ class ChunkedStreamTest < Minitest::Test
         end
       end
 
+      it "is rejected when it is not a positive whole number" do
+        [nil, 0, -1024, 4096.0, "4096"].each do |chunk_size|
+          assert_raises SymmetricEncryption::CipherError do
+            SymmetricEncryption::Header.verify_chunk_size!(chunk_size)
+          end
+        end
+      end
+
+      # Not once the data outgrows the first chunk, when the header that records it is made, and
+      # not only when there is that much data.
+      it "is rejected by the writer before anything is written" do
+        output = StringIO.new
+        error  = assert_raises SymmetricEncryption::CipherError do
+          SymmetricEncryption::Writer.new(output, chunk_size: 1000)
+        end
+
+        assert_includes error.message, "Chunk size 1000 is not supported"
+        assert_empty output.string
+      end
+
       it "round trips through the header" do
         header = SymmetricEncryption::Header.new(version: the_cipher.version, iv: "1234567", chunk_size: 4096)
 

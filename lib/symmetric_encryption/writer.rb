@@ -325,6 +325,10 @@ module SymmetricEncryption
         )
       end
 
+      # Checked now, since the header that records it is only made once the data outgrows the
+      # first chunk, by which time the caller has handed over data that cannot be written as asked.
+      Header.verify_chunk_size!(chunk_size)
+
       @cipher = cipher
       @stream_cipher_name = cipher_name || cipher.cipher_name
       @compress          = compress
