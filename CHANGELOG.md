@@ -639,6 +639,10 @@ This project adheres to [Semantic Versioning](http://semver.org/).
   final block, or under an authenticated cipher such as `aes-256-gcm` its last chunk, so data that
   fitted in one chunk was never written at all. `.open` now finishes the writer whenever the block
   has not closed it.
+- `Writer#flush` returned the result of flushing the stream beneath it, which for an `IO` is that
+  stream itself, so `writer.flush.puts(line)` wrote the line unencrypted into the middle of the
+  encrypted output, which then failed to decrypt. It now returns the writer, as `IO#flush` returns
+  the `IO`. `Writer.open` yields the writer itself when `compress: false`.
 - `Writer.open` and `Reader.open` left open the file they had opened from a file name when they
   failed before handing over the writer or reader, for example on a `version:` that is not
   configured, a chunk size that cannot be used, a misspelt keyword, or a file encrypted with a key

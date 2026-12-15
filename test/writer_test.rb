@@ -692,12 +692,39 @@ class WriterTest < Minitest::Test
     end
 
     describe "#flush" do
-      it "delegates to the stream" do
-        stream = StringIO.new
+      it "flushes the stream beneath it" do
+        stream  = StringIO.new
+        flushed = 0
+        stream.define_singleton_method(:flush) do
+          flushed += 1
+          self
+        end
         writer = SymmetricEncryption::Writer.new(stream)
 
-        refute_nil writer.flush
+        writer.flush
+
+        assert_equal 1, flushed
         writer.close(false)
+      end
+
+      # Anything written to the stream beneath it would reach the output unencrypted.
+      it "returns the writer, as IO#flush returns the IO, never the stream beneath it" do
+        writer = SymmetricEncryption::Writer.new(StringIO.new)
+
+        assert_same writer, writer.flush
+        writer.close(false)
+      end
+
+      it "returns the writer that .open yields without compressing" do
+        stream = StringIO.new(+"".b)
+        SymmetricEncryption::Writer.open(stream, compress: false, close_stream: false) do |file|
+          file.write("0,Jill\n")
+
+          assert_same file, file.flush
+          file.flush.write("1,Jack\n")
+        end
+
+        assert_equal "0,Jill\n1,Jack\n", SymmetricEncryption::Reader.read(StringIO.new(stream.string))
       end
     end
 

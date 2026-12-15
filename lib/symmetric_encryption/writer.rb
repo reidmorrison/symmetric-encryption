@@ -433,8 +433,12 @@ module SymmetricEncryption
     # Does not flush internal buffers since encryption requires all data to
     # be written following the encryption block size.
     #  Needed by XLS gem.
+    #
+    # Returns [SymmetricEncryption::Writer] self, as IO#flush returns the IO, never the stream beneath
+    # it, which anything written to would reach unencrypted.
     def flush
       @ios.flush
+      self
     end
 
     # Returns [true|false] whether this stream is closed.
