@@ -67,17 +67,17 @@ SymmetricEncryption.decrypt(encrypted)
 The auth tag covers the encrypted data _and_ the header, so the version, the compression flag,
 the initialization vector and the cipher name cannot be changed either, as long as every cipher
 configured is authenticated (see below). Decrypting a value that has been tampered with anywhere
-raises an error instead of returning data. That is
-`OpenSSL::Cipher::CipherError` when the auth tag check fails:
+raises `SymmetricEncryption::DecryptionError` instead of returning data, whether the auth tag check
+fails or the header has been rewritten into one that is refused before the check is made, such as
+one with no auth tag, or one that names another cipher:
 
 ~~~ruby
 SymmetricEncryption.decrypt(tampered_value)
-# OpenSSL::Cipher::CipherError
+# SymmetricEncryption::DecryptionError
 ~~~
 
-and `SymmetricEncryption::CipherError` when the header has been rewritten into one that is refused
-before the check is made, such as one with no auth tag, or one that names another cipher. Rescue
-both when tampered data is to be handled rather than reported.
+Rescue it when tampered data is to be handled rather than reported. A value encrypted with another
+key under the same version fails the same way, since the auth tag cannot tell the two apart.
 
 A header names a cipher of its own when the data was written with `SymmetricEncryption::Writer`
 and a `cipher_name:` of its own. Under an authenticated cipher, data can only be encrypted with

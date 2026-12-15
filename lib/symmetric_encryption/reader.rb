@@ -424,7 +424,7 @@ module SymmetricEncryption
         cipher          = header.cipher
         # The cipher that the version selects decides whether a cipher named in the header may be
         # used, so that a rewritten header cannot switch off the auth tag check.
-        cipher_name     = cipher.permitted_cipher_name(header.cipher_name)
+        cipher_name     = cipher.data_cipher_name(header)
         key             = header.key
         iv              = header.iv
       else
@@ -435,13 +435,16 @@ module SymmetricEncryption
       end
 
       @stream_cipher = ::OpenSSL::Cipher.new(cipher_name)
-      return read_authenticated_header(header, cipher, cipher_name, key, buf) if @stream_cipher.authenticated?
+      # Everything handed to OpenSSL from here on came from the stream, including the key and the
+      # iv when its header holds them.
+      SymmetricEncryption::DecryptionError.translate do
+        next read_authenticated_header(header, cipher, cipher_name, key, buf) if @stream_cipher.authenticated?
 
-      @stream_cipher.decrypt
-      @stream_cipher.key = key || cipher.send(:key)
-      @stream_cipher.iv  = iv || cipher.iv
-
-      decrypt(buf)
+        @stream_cipher.decrypt
+        @stream_cipher.key = key || cipher.send(:key)
+        @stream_cipher.iv  = iv || cipher.iv
+        decrypt(buf)
+      end
     end
 
     # Prepares to read a stream that was encrypted with an authenticated cipher, in whichever of
@@ -449,9 +452,9 @@ module SymmetricEncryption
     def read_authenticated_header(header, cipher, cipher_name, key, buf)
       unless header.authenticated? || header.chunked?
         raise(
-          SymmetricEncryption::CipherError,
-          "Cipher #{cipher_name.inspect} is an authenticated cipher, but the stream has no auth tag. A stream " \
-          "encrypted with an unauthenticated cipher has to be read with the cipher that encrypted it."
+          SymmetricEncryption::DecryptionError,
+          "Cipher #{cipher_name.inspect} is an authenticated cipher, but the stream has no auth tag. It is empty, not " \
+          "encrypted or changed, or an unauthenticated cipher wrote it without a header, and `version:` has to name it."
         )
       end
 
@@ -474,14 +477,13 @@ module SymmetricEncryption
     # chunking it. The whole stream has to be held before any of it can be verified, which is
     # exactly why anything larger is chunked, so the size is capped.
     def read_single_authenticated(header, cipher_name, key, cipher, buf)
-      encrypted = "".b
-      encrypted << buf if buf
+      encrypted = "".b << buf.to_s
       limit = 2**Header::MAX_CHUNK_SIZE_EXPONENT
       encrypted << @ios.read(@buffer_size, @output_buffer ||= "".b).to_s while encrypted.bytesize <= limit && !@ios.eof?
 
       if encrypted.bytesize > limit
         raise(
-          SymmetricEncryption::CipherError,
+          SymmetricEncryption::DecryptionError,
           "This stream holds its auth tag in its header, so all of it has to be read before any of it can be " \
           "verified, and it is larger than the #{limit} byte limit for that. A stream this size is written as a " \
           "chunked stream, which is verified as it is read."
@@ -511,7 +513,7 @@ module SymmetricEncryption
       end
 
       buf = @ios.read(length || @buffer_size, @output_buffer ||= "".b)
-      decrypt(buf)
+      SymmetricEncryption::DecryptionError.translate { decrypt(buf) }
     end
 
     # Decrypts the given chunk of data and returns the result

@@ -337,6 +337,10 @@ module SymmetricEncryption
     #
     # Reads the 'magic' header if present for key, iv, cipher_name and compression
     #
+    # Raises SymmetricEncryption::DecryptionError when the value cannot be decrypted, and
+    # SymmetricEncryption::UnknownVersionError when its header names a version that no configured
+    # cipher has.
+    #
     # encrypted_string must already be decoded. It does not have to carry the BINARY encoding,
     # a binary copy is taken when it does not, since the header offsets are byte offsets.
     #
@@ -360,25 +364,29 @@ module SymmetricEncryption
       offset = header.parse(str)
       data   = offset.positive? ? str[offset..] : str
 
-      openssl_cipher = ::OpenSSL::Cipher.new(permitted_cipher_name(header.cipher_name))
+      openssl_cipher = ::OpenSSL::Cipher.new(data_cipher_name(header))
       openssl_cipher.decrypt
       # Before the key and the iv, so that a value that disagrees with the cipher about whether it
       # is authenticated is reported as such, rather than as whatever the mismatch breaks first.
       verify_authentication!(openssl_cipher, header)
-      openssl_cipher.key = header.key || @key
-      if (iv = header.iv || @iv)
-        openssl_cipher.iv = iv
+      # Everything handed to OpenSSL and Zlib from here on came from the encrypted value, including
+      # the key and the iv when its header holds them.
+      SymmetricEncryption::DecryptionError.translate do
+        openssl_cipher.key = header.key || @key
+        if (iv = header.iv || @iv)
+          openssl_cipher.iv = iv
+        end
+        # After the key and the iv, which OpenSSL requires to be set first.
+        if openssl_cipher.authenticated?
+          openssl_cipher.auth_tag  = header.auth_tag
+          openssl_cipher.auth_data = header.auth_data
+        end
+        # A value cut down to its header leaves nothing to decrypt, which JRuby's OpenSSL refuses to
+        # be given. `final` then raises the same `CipherError` that MRI's does.
+        result = data.empty? ? "".b : openssl_cipher.update(data)
+        result << openssl_cipher.final
+        header.compressed? ? Zlib::Inflate.inflate(result) : result
       end
-      # After the key and the iv, which OpenSSL requires to be set first.
-      if openssl_cipher.authenticated?
-        openssl_cipher.auth_tag  = header.auth_tag
-        openssl_cipher.auth_data = header.auth_data
-      end
-      # A value cut down to its header leaves nothing to decrypt, which JRuby's OpenSSL refuses to be
-      # given. `final` then raises the same `CipherError` that MRI's does.
-      result = data.empty? ? "".b : openssl_cipher.update(data)
-      result << openssl_cipher.final
-      header.compressed? ? Zlib::Inflate.inflate(result) : result
     end
 
     # Returns [String] the name of the OpenSSL cipher for data under this cipher's version that
@@ -396,14 +404,15 @@ module SymmetricEncryption
     # an authenticated `cipher_name:` under an unauthenticated cipher therefore detects changes to the
     # data, but not a header rewritten to name an unauthenticated cipher.
     #
-    # Raises SymmetricEncryption::CipherError when this cipher is authenticated and `name` is another
-    # cipher, or when OpenSSL does not support a cipher of that name.
+    # Raises ArgumentError when this cipher is authenticated and `name` is another cipher, or when
+    # OpenSSL does not support a cipher of that name. A caller that read `name` from encrypted data
+    # reports it as a failure of the data instead, see `#binary_decrypt` and `Reader`.
     def permitted_cipher_name(name)
       return cipher_name if name.nil? || name == cipher_name
 
       if authenticated?
         raise(
-          SymmetricEncryption::CipherError,
+          ArgumentError,
           "Version #{version} uses the authenticated cipher #{cipher_name.inspect}, so data under it can only be " \
           "encrypted with that cipher, which always verifies its auth tag, and not with #{name.inspect}."
         )
@@ -411,6 +420,18 @@ module SymmetricEncryption
 
       verify_supported_cipher_name!(name)
       name
+    end
+
+    # Returns [String] the name of the OpenSSL cipher for the encrypted value or stream whose header
+    # is `header`.
+    #
+    # Raises SymmetricEncryption::DecryptionError when the header names a cipher that this cipher's
+    # version does not permit. The name came from the data, so it is the data that is at fault,
+    # not a caller. See `#permitted_cipher_name`.
+    def data_cipher_name(header)
+      permitted_cipher_name(header.cipher_name)
+    rescue ArgumentError => e
+      raise(SymmetricEncryption::DecryptionError, e.message)
     end
 
     # Returns the magic header after applying the encoding in this cipher
@@ -448,13 +469,13 @@ module SymmetricEncryption
 
     attr_reader :key
 
-    # Raises SymmetricEncryption::CipherError when OpenSSL does not support a cipher of this name.
+    # Raises ArgumentError when OpenSSL does not support a cipher of this name.
     # Version 3 of the openssl gem raises a RuntimeError for an unknown name, and version 4 an
     # OpenSSL::Cipher::CipherError.
     def verify_supported_cipher_name!(name)
       ::OpenSSL::Cipher.new(name)
     rescue RuntimeError, ArgumentError, ::OpenSSL::OpenSSLError => e
-      raise(SymmetricEncryption::CipherError, "Unsupported cipher #{name.inspect}: #{e.message}")
+      raise(ArgumentError, "Unsupported cipher #{name.inspect}: #{e.message}")
     end
 
     # Encrypt with an authenticated cipher, such as `aes-256-gcm`.
@@ -518,7 +539,7 @@ module SymmetricEncryption
       name = (header.cipher_name || cipher_name).inspect
       if openssl_cipher.authenticated?
         raise(
-          SymmetricEncryption::CipherError,
+          SymmetricEncryption::DecryptionError,
           "Cipher #{name} is an authenticated cipher, but the encrypted value has no auth tag. Data encrypted " \
           "with an unauthenticated cipher has to be decrypted with the cipher that encrypted it. Keep that cipher " \
           "in `symmetric-encryption.yml` as a secondary cipher, so that it is selected by the version in the " \
@@ -527,7 +548,7 @@ module SymmetricEncryption
       end
 
       raise(
-        SymmetricEncryption::CipherError,
+        SymmetricEncryption::DecryptionError,
         "The encrypted value has an auth tag, but #{name} is not an authenticated cipher, so the tag cannot be " \
         "verified."
       )

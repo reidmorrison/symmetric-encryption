@@ -227,12 +227,13 @@ module SymmetricEncryption
       Header.verify_chunk_size!(chunk_size) unless chunk_size.nil?
 
       # Cipher to encrypt the random_key, or the entire file.
-      # Raises when there is no cipher with this version.
+      # Raises SymmetricEncryption::UnknownVersionError when there is no cipher with this version.
       cipher = SymmetricEncryption.cipher(version)
 
       @size          = 0
       @closed        = false
-      verify_cipher_name!(cipher, cipher_name)
+      # Raises ArgumentError for a cipher name that data under this version may not be encrypted with.
+      cipher.permitted_cipher_name(cipher_name)
       @authenticated = ::OpenSSL::Cipher.new(cipher_name || cipher.cipher_name).authenticated?
       if @authenticated
         initialize_authenticated(
@@ -386,15 +387,6 @@ module SymmetricEncryption
     end
 
     private
-
-    # Asks the cipher named by `version` whether data under it may be encrypted with `cipher_name`,
-    # see `Cipher#permitted_cipher_name`. A name it refuses is a mistake in the arguments, so it is
-    # raised as one.
-    def verify_cipher_name!(cipher, cipher_name)
-      cipher.permitted_cipher_name(cipher_name)
-    rescue SymmetricEncryption::CipherError => e
-      raise(ArgumentError, e.message)
-    end
 
     # Prepares to write with an authenticated cipher, such as `aes-256-gcm`.
     #

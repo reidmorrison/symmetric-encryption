@@ -333,7 +333,7 @@ class ReaderTest < Minitest::Test
 
       it "decrypt from file in a single read with different version" do
         # Should fail since file was encrypted using version 0 key
-        assert_raises OpenSSL::Cipher::CipherError do
+        assert_raises SymmetricEncryption::DecryptionError do
           SymmetricEncryption::Reader.read(@file_name, version: 1)
         end
       end
@@ -552,7 +552,7 @@ class ReaderTest < Minitest::Test
         it "closes the file it opened, when its header names a key that is not configured" do
           File.binwrite(@file_name, the_unknown_version)
           opened = files_opened_by do
-            assert_raises(SymmetricEncryption::CipherError) { SymmetricEncryption::Reader.open(@file_name, &:read) }
+            assert_raises(SymmetricEncryption::UnknownVersionError) { SymmetricEncryption::Reader.open(@file_name, &:read) }
           end
 
           assert_equal 1, opened.size
@@ -571,7 +571,7 @@ class ReaderTest < Minitest::Test
         it "closes the file it opened without a block, when the data fails to decrypt" do
           File.binwrite(@file_name, the_tampered_data)
           opened = files_opened_by do
-            assert_raises(SymmetricEncryption::CipherError, OpenSSL::Cipher::CipherError) do
+            assert_raises(SymmetricEncryption::DecryptionError) do
               SymmetricEncryption::Reader.open(@file_name)
             end
           end
@@ -581,7 +581,7 @@ class ReaderTest < Minitest::Test
 
         it "leaves a stream that was passed in open, since it is still the caller's" do
           stream = StringIO.new(the_tampered_data)
-          assert_raises(SymmetricEncryption::CipherError, OpenSSL::Cipher::CipherError) do
+          assert_raises(SymmetricEncryption::DecryptionError) do
             SymmetricEncryption::Reader.open(stream, &:read)
           end
 

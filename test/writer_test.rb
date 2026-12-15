@@ -166,8 +166,8 @@ class WriterTest < Minitest::Test
 
     describe ".open when the writer cannot be created" do
       {
-        "a version that is not configured" => [{version: 99}, SymmetricEncryption::CipherError],
-        "a chunk size that cannot be used" => [{chunk_size: 1000}, SymmetricEncryption::CipherError],
+        "a version that is not configured" => [{version: 99}, SymmetricEncryption::UnknownVersionError],
+        "a chunk size that cannot be used" => [{chunk_size: 1000}, ArgumentError],
         "a misspelt keyword"               => [{randm_iv: false}, ArgumentError]
       }.each_pair do |reason, (args, error_class)|
         it "closes the file it opened, given #{reason}" do
@@ -187,7 +187,7 @@ class WriterTest < Minitest::Test
 
       it "closes the file it opened without a block" do
         opened = files_opened_by do
-          assert_raises(SymmetricEncryption::CipherError) { SymmetricEncryption::Writer.open(@file_name, version: 99) }
+          assert_raises(SymmetricEncryption::UnknownVersionError) { SymmetricEncryption::Writer.open(@file_name, version: 99) }
         end
 
         assert_predicate opened.first, :closed?
@@ -195,7 +195,7 @@ class WriterTest < Minitest::Test
 
       it "leaves a stream that was passed in open, since it is still the caller's" do
         stream = StringIO.new
-        assert_raises(SymmetricEncryption::CipherError) do
+        assert_raises(SymmetricEncryption::UnknownVersionError) do
           SymmetricEncryption::Writer.open(stream, version: 99) { |file| file.write(@data_str) }
         end
 
@@ -245,7 +245,7 @@ class WriterTest < Minitest::Test
             end
 
             assert_operator File.size(@file_name), :>, 1024
-            assert_raises(SymmetricEncryption::CipherError, OpenSSL::Cipher::CipherError) do
+            assert_raises(SymmetricEncryption::DecryptionError) do
               SymmetricEncryption::Reader.read(@file_name)
             end
           end
@@ -352,7 +352,7 @@ class WriterTest < Minitest::Test
       end
 
       it "raises when the version is not configured" do
-        error = assert_raises(SymmetricEncryption::CipherError) do
+        error = assert_raises(SymmetricEncryption::UnknownVersionError) do
           SymmetricEncryption::Writer.new(StringIO.new, version: 99)
         end
         assert_includes error.message, "not found"
@@ -363,7 +363,7 @@ class WriterTest < Minitest::Test
         refute_predicate SymmetricEncryption.cipher, :authenticated?
 
         output = StringIO.new
-        error  = assert_raises(SymmetricEncryption::CipherError) do
+        error  = assert_raises(ArgumentError) do
           SymmetricEncryption::Writer.new(output, chunk_size: 1000)
         end
 

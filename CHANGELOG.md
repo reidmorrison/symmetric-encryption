@@ -184,11 +184,35 @@ This project adheres to [Semantic Versioning](http://semver.org/).
   returning `nil`. `SymmetricEncryption.cipher(9).encrypt("value")` reported
   `NoMethodError: undefined method 'encrypt' for nil`, which named neither the version that was
   asked for nor the versions that are available. It now raises
-  `SymmetricEncryption::CipherError` naming both.
+  `SymmetricEncryption::UnknownVersionError` naming both.
 
   `Writer`, `Header` and `ReEncryptFiles` each carried their own check for the `nil`. Those have
   been removed, since they can no longer be reached. `ReEncryptFiles.new(version:)` raised
-  `ArgumentError` for an unknown version and now raises `SymmetricEncryption::CipherError`.
+  `ArgumentError` for an unknown version and now raises `SymmetricEncryption::UnknownVersionError`.
+- Every exception that Symmetric Encryption raises itself is a `SymmetricEncryption::Error`, and its
+  class now says what went wrong rather than which library noticed it, so that an application can
+  rescue what it means to handle without knowing that OpenSSL and Zlib are underneath:
+  - `SymmetricEncryption::DecryptionError` for data that cannot be decrypted: not encrypted, damaged,
+    cut short or changed, or encrypted with another key under the same version. It replaces
+    `OpenSSL::Cipher::CipherError`, the `Zlib::Error`s of a value that cannot be decompressed, and
+    the `ArgumentError` of a header holding an iv of the wrong length, each kept as its `cause`.
+    Under 4.6 the same failure raised any of those depending on the cipher and on where it was
+    found. It is deliberately one class, since an authenticated cipher reports a changed value and
+    a value encrypted with another key the same way.
+  - `SymmetricEncryption::UnknownVersionError` for a version that no configured cipher has. It is a
+    `SymmetricEncryption::ConfigError`, not a `DecryptionError`, because the fix is to configure
+    the key: a job that skips records it cannot decrypt then stops, rather than skipping every record
+    once a key has been removed too early.
+  - `ArgumentError` for a mistake in the arguments a method is called with, such as a `chunk_size`
+    that a header cannot record, which raised `SymmetricEncryption::CipherError`.
+
+  **A `rescue OpenSSL::Cipher::CipherError` no longer rescues data that cannot be decrypted.** Rescue
+  `SymmetricEncryption::DecryptionError` in its place. `SymmetricEncryption::CipherError`, which
+  meant all of these at once, is now a deprecated name for `SymmetricEncryption::Error`, so a
+  `rescue SymmetricEncryption::CipherError` still rescues everything it did. It will be removed in
+  v6. IOStreams 3.0 reports a `.enc` file that cannot be decrypted as `MissingKey` rather than
+  `Corrupt` under v5, since it takes every `SymmetricEncryption::CipherError` for a missing key.
+  See [Upgrading](https://encryption.reidmorrison.com/upgrading.html#exceptions-have-classes-of-their-own).
 - `ReEncryptFiles#process_directory` no longer raises for a file it cannot re-encrypt. It names
   the file, goes on to the others, and returns the names of every file it could not re-encrypt. A
   task that relied on the exception to stop, before removing the old key for example, has to check
@@ -665,7 +689,7 @@ This project adheres to [Semantic Versioning](http://semver.org/).
   one value in 4 billion encrypted with a random iv, and every value of some inputs encrypted
   without one. It removed the header and then had the cipher parse what followed as if it were
   another header. `Cipher#decrypt` was unaffected.
-- A damaged or hostile header raises `SymmetricEncryption::CipherError` instead of `NoMethodError`
+- A damaged or hostile header raises `SymmetricEncryption::DecryptionError` instead of `NoMethodError`
   or `TypeError` when it ends part way through one of its fields, and instead of exhausting the
   stack with a `SystemStackError`, which `rescue => e` does not catch, when the key it holds is
   itself encrypted with a key of its own, nested thousands of times over. No version has ever

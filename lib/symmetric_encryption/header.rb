@@ -73,7 +73,7 @@ module SymmetricEncryption
     # Reads no further than the version, for a caller that only has to choose the cipher that
     # decrypts the buffer: that cipher parses the whole header itself, see Cipher#binary_decrypt.
     #
-    # Raises when no cipher has that version, as `#parse` does.
+    # Raises SymmetricEncryption::UnknownVersionError when no cipher has that version, as `#parse` does.
     def self.cipher_for(buffer)
       return if buffer.nil? || (buffer.bytesize <= MAGIC_HEADER_SIZE + 2) || !present?(buffer)
 
@@ -88,7 +88,7 @@ module SymmetricEncryption
     # Returns [Integer] the supplied chunk size, when a header can record it: a power of two
     # within the supported range.
     #
-    # Raises otherwise, so that a writer can refuse a chunk size before it writes anything rather
+    # Raises ArgumentError otherwise, so that a writer can refuse a chunk size before it writes anything rather
     # than when the data outgrows the first chunk, which is when the header recording it is made.
     def self.verify_chunk_size!(chunk_size)
       exponent = chunk_size.is_a?(Integer) && chunk_size.positive? && Math.log2(chunk_size)
@@ -96,7 +96,7 @@ module SymmetricEncryption
                            exponent.between?(MIN_CHUNK_SIZE_EXPONENT, MAX_CHUNK_SIZE_EXPONENT)
 
       raise(
-        SymmetricEncryption::CipherError,
+        ArgumentError,
         "Chunk size #{chunk_size.inspect} is not supported. It has to be #{supported_chunk_sizes}."
       )
     end
@@ -209,7 +209,7 @@ module SymmetricEncryption
       auth_tag = auth_tag&.to_s&.b
       if auth_tag && (auth_tag.length != AUTH_TAG_SIZE)
         raise(
-          SymmetricEncryption::CipherError,
+          ArgumentError,
           "The auth tag must be exactly #{AUTH_TAG_SIZE} bytes, but is #{auth_tag.length} bytes. " \
           "A shorter auth tag is not accepted, because it is not expensive to forge."
         )
@@ -297,7 +297,7 @@ module SymmetricEncryption
       self.version = buffer.getbyte(offset)
       offset += 1
 
-      # Raises when no cipher has the version this header names.
+      # Raises SymmetricEncryption::UnknownVersionError when no cipher has the version this header names.
       cipher
 
       flags = buffer.getbyte(offset)
@@ -331,7 +331,7 @@ module SymmetricEncryption
       else
         exponent = buffer.getbyte(offset)
         truncated! if exponent.nil?
-        self.chunk_size = 2**exponent
+        from_data { self.chunk_size = 2**exponent }
         offset += 1
       end
 
@@ -346,7 +346,7 @@ module SymmetricEncryption
         # not this header is later written out again.
         @auth_data     = buffer.byteslice(start_offset, offset - start_offset)
         tag, offset    = read_string(buffer, offset)
-        self.auth_tag  = tag
+        from_data { self.auth_tag = tag }
       end
 
       # Only for a chunked stream, whose chunks are each authenticated against these bytes. Every
@@ -362,7 +362,7 @@ module SymmetricEncryption
 
       unless auth_tag
         raise(
-          SymmetricEncryption::CipherError,
+          SymmetricEncryption::Error,
           "The auth tag has to be set before an authenticated header can be written out. " \
           "It is only known once the data has been encrypted."
         )
@@ -419,7 +419,7 @@ module SymmetricEncryption
       return if unknown.zero?
 
       raise(
-        SymmetricEncryption::CipherError,
+        SymmetricEncryption::DecryptionError,
         format(
           "The header sets flags 0b%<flags>08b that this version of Symmetric Encryption does not support. " \
           "It was written by a later version, or it has been changed.",
@@ -475,7 +475,7 @@ module SymmetricEncryption
     #   offset [Integer]
     #     The new offset within the buffer.
     #
-    # Raises SymmetricEncryption::CipherError when the buffer ends before the field does.
+    # Raises SymmetricEncryption::DecryptionError when the buffer ends before the field does.
     def read_string(buffer, offset)
       length = buffer.byteslice(offset, 2)
       truncated! unless length&.bytesize == 2
@@ -488,9 +488,9 @@ module SymmetricEncryption
       [out, offset + len]
     end
 
-    # Raises SymmetricEncryption::CipherError for a header that ends part way through a field.
+    # Raises SymmetricEncryption::DecryptionError for a header that ends part way through a field.
     def truncated!
-      raise(SymmetricEncryption::CipherError, "The header ends part way through one of its fields. It is truncated.")
+      raise(SymmetricEncryption::DecryptionError, "The header ends part way through one of its fields. It is truncated.")
     end
 
     # Refuses an encrypted key that carries a key of its own.
@@ -502,7 +502,16 @@ module SymmetricEncryption
       return unless self.class.present?(encrypted_key)
       return unless encrypted_key.getbyte(MAGIC_HEADER_SIZE + 1)&.anybits?(FLAG_KEY)
 
-      raise(SymmetricEncryption::CipherError, "The key in the header is itself encrypted with a key of its own.")
+      raise(SymmetricEncryption::DecryptionError, "The key in the header is itself encrypted with a key of its own.")
+    end
+
+    # Assigns a field read from the data, raising SymmetricEncryption::DecryptionError in place of the
+    # ArgumentError that the setter raises for a value it refuses: here the value came from the
+    # header being parsed, not from a caller.
+    def from_data
+      yield
+    rescue ArgumentError => e
+      raise(SymmetricEncryption::DecryptionError, "The header is not valid. #{e.message}")
     end
   end
 end

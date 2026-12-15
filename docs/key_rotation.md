@@ -367,7 +367,7 @@ With `aes-256-gcm` that fails, loudly:
 SymmetricEncryption.with_cipher(other_customer.cipher) do
   SymmetricEncryption.decrypt(value)
 end
-# OpenSSL::Cipher::CipherError
+# SymmetricEncryption::DecryptionError
 ~~~
 
 With `aes-256-cbc` it cannot be detected. Decryption occasionally succeeds with the wrong key and

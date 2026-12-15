@@ -64,8 +64,8 @@ module SymmetricEncryption
 
     # Returns [String] the decrypted string.
     #
-    # Raises OpenSSL::Cipher::CipherError when an authenticated cipher's auth tag does not match,
-    # which is what detects a key file that has been tampered with.
+    # Raises SymmetricEncryption::DecryptionError when the string cannot be decrypted with this key,
+    # which with an authenticated cipher is what detects a key file that has been tampered with.
     def decrypt(encrypted_string)
       return if encrypted_string.nil?
 
@@ -81,8 +81,10 @@ module SymmetricEncryption
       openssl_cipher.iv  = iv
       encrypted_string   = extract_auth_tag!(openssl_cipher, encrypted_string) if openssl_cipher.authenticated?
 
-      result = openssl_cipher.update(encrypted_string)
-      result << openssl_cipher.final
+      SymmetricEncryption::DecryptionError.translate do
+        result = openssl_cipher.update(encrypted_string)
+        result << openssl_cipher.final
+      end
     end
 
     # Returns [String] a description of this key that leaves the key itself out, so that it can be
@@ -100,7 +102,7 @@ module SymmetricEncryption
       size = Header::AUTH_TAG_SIZE
       if encrypted_string.bytesize <= size
         raise(
-          SymmetricEncryption::CipherError,
+          SymmetricEncryption::DecryptionError,
           "The encrypted key is #{encrypted_string.bytesize} bytes, too short to hold its #{size} byte auth tag. " \
           "Cipher #{cipher_name.inspect} is an authenticated cipher, so the key it encrypted carries one."
         )

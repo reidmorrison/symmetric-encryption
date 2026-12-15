@@ -164,13 +164,13 @@ class KeyTest < Minitest::Test
         encrypted = authenticated_key.encrypt(ssn)
         encrypted.setbyte(0, encrypted.getbyte(0) ^ 0x01)
 
-        assert_raises OpenSSL::Cipher::CipherError do
+        assert_raises SymmetricEncryption::DecryptionError do
           authenticated_key.decrypt(encrypted)
         end
       end
 
       it "rejects data too short to hold an auth tag" do
-        error = assert_raises SymmetricEncryption::CipherError do
+        error = assert_raises SymmetricEncryption::DecryptionError do
           authenticated_key.decrypt("too short")
         end
 

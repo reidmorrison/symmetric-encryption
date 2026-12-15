@@ -597,7 +597,7 @@ module SymmetricEncryption
         end
 
         it "refuses a size that cannot be used, before doing anything" do
-          error = assert_raises(CipherError) { CLI.new(%w[--encrypt --chunk-size 1000]) }
+          error = assert_raises(ArgumentError) { CLI.new(%w[--encrypt --chunk-size 1000]) }
 
           assert_includes error.message, "Chunk size 1000 is not supported"
         end

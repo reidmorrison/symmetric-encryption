@@ -35,7 +35,7 @@ class CipherTest < Minitest::Test
             iv:          "1234567890ABCDEF",
             encoding:    :none
           )
-          assert_raises OpenSSL::Cipher::CipherError do
+          assert_raises SymmetricEncryption::DecryptionError do
             cipher.decrypt("bad data")
           end
         end

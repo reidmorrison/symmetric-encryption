@@ -268,13 +268,13 @@ class ChunkedStreamTest < Minitest::Test
         end
 
         it "refuses to report its size" do
-          assert_raises(OpenSSL::Cipher::CipherError) do
+          assert_raises(SymmetricEncryption::DecryptionError) do
             SymmetricEncryption::Reader.open(the_file_name) { |file| file.seek(0, IO::SEEK_END) }
           end
         end
 
         it "refuses to seek past its end" do
-          assert_raises(OpenSSL::Cipher::CipherError) do
+          assert_raises(SymmetricEncryption::DecryptionError) do
             SymmetricEncryption::Reader.open(the_file_name) { |file| file.seek(the_data.bytesize) }
           end
         end
@@ -282,16 +282,16 @@ class ChunkedStreamTest < Minitest::Test
         # A caller who rescues the failure and reads on must not be told the stream has ended.
         it "fails again when read on after a chunk fails its check" do
           SymmetricEncryption::Reader.open(the_file_name) do |file|
-            assert_raises(OpenSSL::Cipher::CipherError) { file.read }
+            assert_raises(SymmetricEncryption::DecryptionError) { file.read }
             refute_predicate file, :eof?
-            assert_raises(OpenSSL::Cipher::CipherError) { file.read }
+            assert_raises(SymmetricEncryption::DecryptionError) { file.read }
           end
         end
 
         it "stays where it was when a seek fails" do
           SymmetricEncryption::Reader.open(the_file_name) do |file|
             assert_equal the_data.byteslice(0, 10), file.read(10)
-            assert_raises(OpenSSL::Cipher::CipherError) { file.seek(the_data.bytesize) }
+            assert_raises(SymmetricEncryption::DecryptionError) { file.seek(the_data.bytesize) }
             assert_equal 10, file.pos
             assert_equal the_data.byteslice(10, 10), file.read(10)
           end
@@ -338,7 +338,7 @@ class ChunkedStreamTest < Minitest::Test
             # A chunk boundary, so that nothing is decrypted until the read.
             reader.seek(2048)
 
-            assert_raises(SymmetricEncryption::CipherError) { reader.read(10) }
+            assert_raises(SymmetricEncryption::DecryptionError) { reader.read(10) }
           end
         end
       end
@@ -385,7 +385,7 @@ class ChunkedStreamTest < Minitest::Test
         buffer = File.binread(the_file_name)
         File.binwrite(the_file_name, buffer.byteslice(0, buffer.bytesize - (the_chunk_size + 16)))
 
-        assert_raises(OpenSSL::Cipher::CipherError, SymmetricEncryption::CipherError) do
+        assert_raises(SymmetricEncryption::DecryptionError) do
           SymmetricEncryption::Reader.open(the_file_name) do |file|
             file.seek(-10, IO::SEEK_END)
             file.read
@@ -412,7 +412,7 @@ class ChunkedStreamTest < Minitest::Test
 
     describe "detecting changes" do
       def refutes_reading(file_name = the_file_name)
-        assert_raises(SymmetricEncryption::CipherError, OpenSSL::Cipher::CipherError) do
+        assert_raises(SymmetricEncryption::DecryptionError) do
           SymmetricEncryption::Reader.open(file_name, &:read)
         end
       end
@@ -451,7 +451,7 @@ class ChunkedStreamTest < Minitest::Test
         File.binwrite(the_file_name, File.binread(the_file_name).byteslice(0, parsed_header.header_bytes.bytesize))
 
         refutes_reading
-        assert_raises(SymmetricEncryption::CipherError) { SymmetricEncryption::Reader.empty?(the_file_name) }
+        assert_raises(SymmetricEncryption::DecryptionError) { SymmetricEncryption::Reader.empty?(the_file_name) }
       end
 
       it "detects a changed header" do
@@ -495,13 +495,13 @@ class ChunkedStreamTest < Minitest::Test
       end
 
       it "detects a chunk that has been moved" do
-        assert_raises OpenSSL::Cipher::CipherError do
+        assert_raises SymmetricEncryption::DecryptionError do
           the_stream.decrypt(1, the_first_chunk, last: false)
         end
       end
 
       it "detects a chunk that is claimed to be the last" do
-        assert_raises OpenSSL::Cipher::CipherError do
+        assert_raises SymmetricEncryption::DecryptionError do
           the_stream.decrypt(0, the_first_chunk, last: true)
         end
       end
@@ -515,7 +515,7 @@ class ChunkedStreamTest < Minitest::Test
           chunk_size:   the_chunk_size
         )
 
-        assert_raises OpenSSL::Cipher::CipherError do
+        assert_raises SymmetricEncryption::DecryptionError do
           other.decrypt(0, the_first_chunk, last: false)
         end
       end
@@ -524,13 +524,13 @@ class ChunkedStreamTest < Minitest::Test
       it "detects a chunk cut down to its auth tag" do
         auth_tag = the_first_chunk.byteslice(-SymmetricEncryption::Header::AUTH_TAG_SIZE..)
 
-        assert_raises OpenSSL::Cipher::CipherError do
+        assert_raises SymmetricEncryption::DecryptionError do
           the_stream.decrypt(0, auth_tag, last: false)
         end
       end
 
       it "detects a chunk too short to hold an auth tag" do
-        error = assert_raises SymmetricEncryption::CipherError do
+        error = assert_raises SymmetricEncryption::DecryptionError do
           the_stream.decrypt(0, "short", last: true)
         end
 
@@ -597,26 +597,26 @@ class ChunkedStreamTest < Minitest::Test
 
     describe "chunk size" do
       it "is rejected when it is not a power of two" do
-        assert_raises SymmetricEncryption::CipherError do
+        assert_raises ArgumentError do
           SymmetricEncryption::Header.new(version: the_cipher.version, chunk_size: 5000)
         end
       end
 
       it "is rejected when it is too small" do
-        assert_raises SymmetricEncryption::CipherError do
+        assert_raises ArgumentError do
           SymmetricEncryption::Header.new(version: the_cipher.version, chunk_size: 512)
         end
       end
 
       it "is rejected when it is too large" do
-        assert_raises SymmetricEncryption::CipherError do
+        assert_raises ArgumentError do
           SymmetricEncryption::Header.new(version: the_cipher.version, chunk_size: 32 * 1024 * 1024)
         end
       end
 
       it "is rejected when it is not a positive whole number" do
         [nil, 0, -1024, 4096.0, "4096"].each do |chunk_size|
-          assert_raises SymmetricEncryption::CipherError do
+          assert_raises ArgumentError do
             SymmetricEncryption::Header.verify_chunk_size!(chunk_size)
           end
         end
@@ -626,7 +626,7 @@ class ChunkedStreamTest < Minitest::Test
       # not only when there is that much data.
       it "is rejected by the writer before anything is written" do
         output = StringIO.new
-        error  = assert_raises SymmetricEncryption::CipherError do
+        error  = assert_raises ArgumentError do
           SymmetricEncryption::Writer.new(output, chunk_size: 1000)
         end
 
@@ -677,7 +677,7 @@ class ChunkedStreamTest < Minitest::Test
       reader    = SymmetricEncryption::Reader.new(StringIO.new(encrypted))
       encrypted.setbyte(encrypted.bytesize - 3, encrypted.getbyte(encrypted.bytesize - 3) ^ 1)
 
-      assert_raises(OpenSSL::Cipher::CipherError) { reader.rewind }
+      assert_raises(SymmetricEncryption::DecryptionError) { reader.rewind }
       assert_empty reader.read.to_s
     end
 

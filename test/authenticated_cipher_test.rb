@@ -195,7 +195,7 @@ class AuthenticatedCipherTest < Minitest::Test
         tampered = binary_value.dup
         tampered.setbyte(tampered.bytesize - 1, tampered.getbyte(tampered.bytesize - 1) ^ 0xFF)
 
-        assert_raises OpenSSL::Cipher::CipherError do
+        assert_raises SymmetricEncryption::DecryptionError do
           the_cipher.binary_decrypt(tampered)
         end
       end
@@ -207,7 +207,7 @@ class AuthenticatedCipherTest < Minitest::Test
         # Turn on the compressed flag.
         tampered.setbyte(5, tampered.getbyte(5) | 0b1000_0000)
 
-        assert_raises OpenSSL::Cipher::CipherError do
+        assert_raises SymmetricEncryption::DecryptionError do
           the_cipher.binary_decrypt(tampered)
         end
       end
@@ -216,7 +216,7 @@ class AuthenticatedCipherTest < Minitest::Test
         tampered = binary_value.dup
         tampered.setbyte(8, tampered.getbyte(8) ^ 0xFF)
 
-        assert_raises OpenSSL::Cipher::CipherError do
+        assert_raises SymmetricEncryption::DecryptionError do
           the_cipher.binary_decrypt(tampered)
         end
       end
@@ -224,7 +224,7 @@ class AuthenticatedCipherTest < Minitest::Test
       it "refuses a value with no auth tag" do
         unauthenticated = the_previous_cipher.binary_encrypt(clear_value, header: false)
 
-        error = assert_raises SymmetricEncryption::CipherError do
+        error = assert_raises SymmetricEncryption::DecryptionError do
           the_cipher.binary_decrypt(unauthenticated)
         end
 
@@ -240,7 +240,7 @@ class AuthenticatedCipherTest < Minitest::Test
           version: the_cipher.version, iv: header.iv, cipher_name: "aes-256-cbc", auth_tag: header.auth_tag
         )
 
-        error = assert_raises SymmetricEncryption::CipherError do
+        error = assert_raises SymmetricEncryption::DecryptionError do
           the_cipher.binary_decrypt(forged.to_s + binary_value[offset..])
         end
 
@@ -260,7 +260,7 @@ class AuthenticatedCipherTest < Minitest::Test
           version: the_cipher.version, iv: header.iv + [2].pack("N"), cipher_name: "aes-256-ctr"
         )
 
-        error = assert_raises SymmetricEncryption::CipherError do
+        error = assert_raises SymmetricEncryption::DecryptionError do
           the_cipher.binary_decrypt(forged.to_s + encrypted.pack("C*"))
         end
 
@@ -274,7 +274,7 @@ class AuthenticatedCipherTest < Minitest::Test
           version: the_cipher.version, iv: header.iv + [2].pack("N"), cipher_name: "aes-256-ctr"
         )
 
-        assert_raises SymmetricEncryption::CipherError do
+        assert_raises SymmetricEncryption::DecryptionError do
           SymmetricEncryption.decrypt(the_cipher.encode(forged.to_s + binary_value[offset..]))
         end
       end
@@ -286,7 +286,7 @@ class AuthenticatedCipherTest < Minitest::Test
           version: the_cipher.version, iv: header.iv, cipher_name: "not-a-cipher", auth_tag: header.auth_tag
         )
 
-        error = assert_raises SymmetricEncryption::CipherError do
+        error = assert_raises SymmetricEncryption::DecryptionError do
           the_cipher.binary_decrypt(forged.to_s + binary_value[offset..])
         end
 
@@ -337,7 +337,7 @@ class AuthenticatedCipherTest < Minitest::Test
         encrypted         = openssl.update(clear_value) + openssl.final
         header.auth_tag   = openssl.auth_tag(16)
 
-        error = assert_raises SymmetricEncryption::CipherError do
+        error = assert_raises SymmetricEncryption::DecryptionError do
           the_cipher.binary_decrypt(header.to_s + encrypted)
         end
 
@@ -354,7 +354,7 @@ class AuthenticatedCipherTest < Minitest::Test
           version: the_previous_cipher.version, iv: header.iv, cipher_name: "not-a-cipher"
         )
 
-        error = assert_raises SymmetricEncryption::CipherError do
+        error = assert_raises SymmetricEncryption::DecryptionError do
           the_previous_cipher.binary_decrypt(forged.to_s + previous_value[offset..])
         end
 
@@ -368,7 +368,7 @@ class AuthenticatedCipherTest < Minitest::Test
         it "is refused under an authenticated cipher" do
           offset = SymmetricEncryption::Header.new.parse(binary_value)
 
-          assert_raises OpenSSL::Cipher::CipherError do
+          assert_raises SymmetricEncryption::DecryptionError do
             the_cipher.binary_decrypt(binary_value.byteslice(0, offset))
           end
           assert_nil SymmetricEncryption.try_decrypt(the_cipher.encode(binary_value.byteslice(0, offset)))
@@ -378,7 +378,7 @@ class AuthenticatedCipherTest < Minitest::Test
           previous_value = the_previous_cipher.binary_encrypt(clear_value, random_iv: true)
           offset         = SymmetricEncryption::Header.new.parse(previous_value)
 
-          assert_raises OpenSSL::Cipher::CipherError do
+          assert_raises SymmetricEncryption::DecryptionError do
             the_previous_cipher.binary_decrypt(previous_value.byteslice(0, offset))
           end
           assert_nil SymmetricEncryption.try_decrypt(the_previous_cipher.encode(previous_value.byteslice(0, offset)))
@@ -417,7 +417,7 @@ class AuthenticatedCipherTest < Minitest::Test
         )
         File.binwrite(the_file_name, forged.to_s + buffer[offset..])
 
-        error = assert_raises SymmetricEncryption::CipherError do
+        error = assert_raises SymmetricEncryption::DecryptionError do
           SymmetricEncryption::Reader.open(the_file_name, &:read)
         end
 
@@ -459,7 +459,7 @@ class AuthenticatedCipherTest < Minitest::Test
           offset = header.parse(buffer)
           forge(header, buffer[offset..], iv: header.iv + [2].pack("N"))
 
-          error = assert_raises SymmetricEncryption::CipherError do
+          error = assert_raises SymmetricEncryption::DecryptionError do
             SymmetricEncryption::Reader.open(the_file_name, &:read)
           end
 
@@ -477,7 +477,7 @@ class AuthenticatedCipherTest < Minitest::Test
 
           forge(header, buffer[offset..])
 
-          error = assert_raises SymmetricEncryption::CipherError do
+          error = assert_raises SymmetricEncryption::DecryptionError do
             SymmetricEncryption::Reader.open(the_file_name, &:read)
           end
 

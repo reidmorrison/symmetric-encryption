@@ -181,7 +181,7 @@ class SymmetricEncryptionTest < Minitest::Test
       end
 
       it "decrypt string without a header using an old cipher" do
-        assert_raises OpenSSL::Cipher::CipherError do
+        assert_raises SymmetricEncryption::DecryptionError do
           SymmetricEncryption.decrypt(@encrypted_0_ssn)
         end
       end

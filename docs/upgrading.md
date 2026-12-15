@@ -192,11 +192,46 @@ files, before deploying there.
   owner and group are allowed to be, as described in
   [Key file permissions and ownership](configuration.html#key-file-permissions-and-ownership).
 
+### Exceptions have classes of their own
+
+Every exception that Symmetric Encryption raises itself is now a `SymmetricEncryption::Error`, and
+its class says what went wrong, rather than which library noticed it. See
+[Exceptions](api.html#exceptions).
+
+| v4 | v5 |
+|---|---|
+| `OpenSSL::Cipher::CipherError`, for a value or file that cannot be decrypted, or a key encrypting key that cannot decrypt its key | `SymmetricEncryption::DecryptionError`, with OpenSSL's error as its `cause` |
+| `Zlib::DataError` and the other `Zlib::Error`s, for a compressed value that cannot be decompressed | `SymmetricEncryption::DecryptionError`, with Zlib's error as its `cause` |
+| `SymmetricEncryption::CipherError`, for a version that no configured cipher has | `SymmetricEncryption::UnknownVersionError`, a `SymmetricEncryption::ConfigError` |
+| `ArgumentError`, for a header holding an iv or a key of the wrong length | `SymmetricEncryption::DecryptionError` |
+
+**A `rescue OpenSSL::Cipher::CipherError` no longer rescues data that cannot be decrypted.** The error
+propagates instead. Rescue `SymmetricEncryption::DecryptionError` in its place, along with
+`SymmetricEncryption::UnknownVersionError` to handle a value whose key is not configured as well.
+Code that has to run under both v4 and v5 can rescue
+`OpenSSL::Cipher::CipherError, SymmetricEncryption::Error`, since `SymmetricEncryption::Error`
+exists in v4 too.
+
+`SymmetricEncryption::CipherError` is now the deprecated name of `SymmetricEncryption::Error`, so a
+`rescue SymmetricEncryption::CipherError` still rescues everything it did, and more. Referring to it
+warns when Ruby's deprecation warnings are on, such as under `ruby -W:deprecated`. It will be
+removed in v6.
+
+A mistake in the arguments a method is called with raises `ArgumentError`, where some raised
+`SymmetricEncryption::CipherError`: a `chunk_size` that a header cannot record, given to `Writer`,
+`ReEncryptFiles` or `--chunk-size`.
+
+IOStreams 3.0 tells why it could not read a `.enc` file by rescuing
+`SymmetricEncryption::CipherError` first, which it reports as `IOStreams::Errors::MissingKey`. Under
+v5 that rescues every `SymmetricEncryption::DecryptionError` too, so a damaged `.enc` file is
+reported as `MissingKey` rather than `IOStreams::Errors::Corrupt` until IOStreams maps the new
+classes.
+
 ### `SymmetricEncryption.cipher(version)` raises for an unknown version
 
 It returned `nil` when no cipher had the version asked for, and now raises
-`SymmetricEncryption::CipherError` naming the versions that are available. Code that tested the
-result for `nil` has to rescue the exception instead.
+`SymmetricEncryption::UnknownVersionError` naming the versions that are available. Code that tested
+the result for `nil` has to rescue the exception instead.
 `SymmetricEncryption::Utils::ReEncryptFiles.new` raises the same exception for an unknown
 `version:`, where it raised `ArgumentError`.
 
