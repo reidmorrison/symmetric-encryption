@@ -190,6 +190,42 @@ module SymmetricEncryption
 
             assert_empty out
           end
+
+          describe "while the current cipher is an authenticated one" do
+            before do
+              @previous_cipher           = SymmetricEncryption.cipher
+              SymmetricEncryption.cipher = gcm_cipher("1234567890ABCDEF" * 2)
+            end
+
+            after do
+              SymmetricEncryption.cipher = @previous_cipher
+            end
+
+            def gcm_cipher(key)
+              SymmetricEncryption::Cipher.new(cipher_name: "aes-256-gcm", key: key, iv: "1234567890AB", version: 10)
+            end
+
+            # Which cannot read a file without a header, so it must not be asked to when deciding
+            # whether a file is itself encrypted or holds encrypted values.
+            it "re-encrypts values within files" do
+              File.write("#{the_test_path}/application.yml", "password: #{old_encrypted}\n")
+
+              out, = capture_io { re_encrypt.process_directory("#{the_test_path}/*.yml") }
+
+              assert_includes out, "Re-encrypted 1 encrypted value(s) in"
+              assert_equal "Hello World", SymmetricEncryption.decrypt(File.read("#{the_test_path}/application.yml").split(": ").last.strip)
+            end
+
+            it "raises for an encrypted file it cannot read, rather than taking it for one that holds encrypted values" do
+              file_name = "#{the_test_path}/encrypted.dat"
+              SymmetricEncryption::Writer.write(file_name, "Hello World")
+              SymmetricEncryption.cipher = gcm_cipher("ABCDEF1234567890" * 2)
+
+              assert_raises(OpenSSL::Cipher::CipherError) do
+                capture_io { re_encrypt.process_directory("#{the_test_path}/*.dat") }
+              end
+            end
+          end
         end
       end
     end

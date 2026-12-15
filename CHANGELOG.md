@@ -511,6 +511,14 @@ This project adheres to [Semantic Versioning](http://semver.org/).
 - Re-encrypting a whole file (`--re-encrypt`) only worked for files in the current directory.
   `ReEncryptFiles#re_encrypt_file` prefixed the entire path when building its temporary file
   name, so a nested path raised `Errno::ENOENT`, which aborted the run for the remaining files.
+- `--re-encrypt` took an encrypted file that it could not decrypt, such as one from another
+  environment whose key has the same version number, for a file holding encrypted values, found
+  none in it and moved on without a word. It now treats such a file as one it cannot re-encrypt.
+  Whether a file is encrypted is decided from its header, without decrypting anything.
+- `Reader.header_present?` now reads only the start of the file and decrypts nothing. It raised
+  instead of returning true for an encrypted file whose key is not configured, and it now also
+  answers for a file without a header while the default cipher is an authenticated one, which
+  cannot read such a file.
 - `Keystore::Memory#write` assigned to a reader-only attribute and raised `NoMethodError`, which
   also broke `Keystore::Memory.generate_data_key`. The configuration it returns also referenced
   an undefined `iv`.
