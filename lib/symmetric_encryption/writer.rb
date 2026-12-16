@@ -28,7 +28,9 @@ module SymmetricEncryption
       def write(*objects)
         return super if objects.size == 1
 
-        # Nothing to write still raises once the stream is closed, as IO#write does.
+        # Nothing to write is written as an empty string, since JRuby's write takes exactly one
+        # object. Once the stream is closed that raises on MRI, and returns zero on JRuby, as each
+        # platform's IO#write of nothing does.
         objects.empty? ? super("") : objects.sum { |object| super(object) }
       end
 
@@ -423,7 +425,8 @@ module SymmetricEncryption
 
     # Write to the IO Stream as encrypted data.
     #
-    # Takes several objects, as IO#write does, and writes each in turn, converted with `to_s`.
+    # Takes several objects, as IO#write does, and writes each in turn, converted with `to_s`. As for
+    # a single object, nil and false write nothing.
     #
     # Returns [Integer] the number of bytes written, or nil for a single nil, which writes nothing.
     # Raises IOError once the writer is closed, as IO#write does.
