@@ -76,6 +76,15 @@ class IOStreamsWriterTest < Minitest::Test
           assert_equal "id,name\n", decrypt(written)
         end
 
+        # JRuby's Zlib::GzipWriter#write takes exactly one object, unlike IO#write and MRI's.
+        it "yields a stream that writes several objects at once, with compress: #{compress}" do
+          output  = StringIO.new(+"".b)
+          written = writer.stream(output, compress: compress) { |io| io.write("id,", "name\n") }
+
+          assert_equal 8, written
+          assert_equal "id,name\n", decrypt(output.string)
+        end
+
         it "yields a stream that flushes before anything is written, with compress: #{compress}" do
           output = StringIO.new(+"".b)
           writer.stream(output, compress: compress) do |io|

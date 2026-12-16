@@ -715,6 +715,60 @@ class WriterTest < Minitest::Test
         assert_equal "21", SymmetricEncryption::Reader.read(StringIO.new(stream.string))
       end
 
+      # As IO#write does.
+      describe "with several objects" do
+        {"the configured aes-128-cbc" => {}, "aes-256-gcm" => {cipher_name: "aes-256-gcm", chunk_size: 1024}}.each_pair do |name, args|
+          it "writes each in turn, and returns the total number of bytes, under #{name}" do
+            stream = StringIO.new(+"".b)
+            writer = SymmetricEncryption::Writer.new(stream, **args)
+
+            assert_equal 7, writer.write("0,", "Jill\n")
+            assert_equal 3, writer.write("a", nil, 1, :b)
+            writer.close(false)
+
+            assert_equal "0,Jill\na1b", SymmetricEncryption::Reader.read(StringIO.new(stream.string))
+          end
+        end
+
+        it "writes nothing, and returns zero, without any" do
+          writer = SymmetricEncryption::Writer.new(StringIO.new(+"".b))
+
+          assert_equal 0, writer.write
+          assert_equal 0, writer.size
+          writer.close(false)
+        end
+
+        it "raises IOError once closed, with any number of them" do
+          writer = SymmetricEncryption::Writer.new(StringIO.new(+"".b))
+          writer.close(false)
+
+          assert_raises(IOError) { writer.write }
+          assert_raises(IOError) { writer.write("0,", "Jill\n") }
+        end
+
+        # JRuby's Zlib::GzipWriter#write takes exactly one object, unlike MRI's.
+        [true, false].each do |compress|
+          it "writes each in turn through .open, with compress: #{compress}" do
+            stream = StringIO.new(+"".b)
+            SymmetricEncryption::Writer.open(stream, compress: compress, close_stream: false) do |file|
+              assert_equal 7, file.write("0,", "Jill\n")
+              assert_equal 0, file.write
+              assert_equal 14, file.write("1,Jack\n", "2,Joan\n")
+            end
+
+            assert_equal "0,Jill\n1,Jack\n2,Joan\n", SymmetricEncryption::Reader.read(StringIO.new(stream.string))
+          end
+        end
+
+        # MRI's Zlib::GzipWriter#puts writes each line and its newline in one call to #write.
+        it "takes puts with several lines through .open when compressing" do
+          stream = StringIO.new(+"".b)
+          SymmetricEncryption::Writer.open(stream, close_stream: false) { |file| file.puts("0,Jill", "1,Jack") }
+
+          assert_equal "0,Jill\n1,Jack\n", SymmetricEncryption::Reader.read(StringIO.new(stream.string))
+        end
+      end
+
       # Rather than appending to a stream that has already been finished.
       it "raises IOError once closed, as IO#write does" do
         stream = StringIO.new
