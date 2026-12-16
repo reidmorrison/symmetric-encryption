@@ -662,6 +662,12 @@ This project adheres to [Semantic Versioning](http://semver.org/).
   is nothing to flush, as zlib documents that error as not fatal, writes the gzip header first,
   and returns the stream on every platform, as `IO#flush` returns the `IO`. A file already written
   with a flush before anything else still cannot be read.
+- `write` took only one object, where `IO#write` takes several. `Writer#write` raised
+  `ArgumentError` for more than one on every platform, and so, on JRuby, did the
+  `Zlib::GzipWriter` that `Writer.open` yields when it compresses, the default, since JRuby's
+  `Zlib::GzipWriter#write` takes exactly one, unlike MRI's. IOStreams hands that stream to the
+  application as it is. Both now write each object in turn and return the total number of bytes,
+  as `IO#write` does. A single object is written as before.
 - `Writer.open` and `Reader.open` left open the file they had opened from a file name when they
   failed before handing over the writer or reader, for example on a `version:` that is not
   configured, a chunk size that cannot be used, a misspelt keyword, or a file encrypted with a key

@@ -23,6 +23,15 @@ module SymmetricEncryption
     # the output readable, where on MRI it writes the flush marker ahead of the gzip header, which
     # nothing can then read.
     class GzipWriter < ::Zlib::GzipWriter
+      # Takes several objects, as IO#write and MRI's Zlib::GzipWriter#write do, where JRuby's takes
+      # exactly one. Returns the number of bytes written.
+      def write(*objects)
+        return super if objects.size == 1
+
+        # Nothing to write still raises once the stream is closed, as IO#write does.
+        objects.empty? ? super("") : objects.sum { |object| super(object) }
+      end
+
       def flush(flush = ::Zlib::SYNC_FLUSH)
         # Writing nothing makes MRI write the gzip header, and leaves pos at zero.
         write("") if pos.zero?
@@ -414,10 +423,32 @@ module SymmetricEncryption
 
     # Write to the IO Stream as encrypted data.
     #
-    # Returns [Integer] the number of bytes written.
+    # Takes several objects, as IO#write does, and writes each in turn, converted with `to_s`.
+    #
+    # Returns [Integer] the number of bytes written, or nil for a single nil, which writes nothing.
     # Raises IOError once the writer is closed, as IO#write does.
+    def write(*objects)
+      return write_object(objects.first) if objects.size == 1
+
+      raise(IOError, "closed stream") if closed?
+
+      objects.sum { |object| write_object(object).to_i }
+    end
+
+    # Write to the IO Stream as encrypted data.
+    #
+    # Returns [SymmetricEncryption::Writer] self
+    #
+    # Example:
+    #   file << "Hello.\n" << 'This is Jack'
+    def <<(data)
+      write(data)
+      self
+    end
+
+    # Writes one object, see `#write`.
     if defined?(JRuby)
-      def write(data)
+      def write_object(data)
         raise(IOError, "closed stream") if closed?
         return unless data
         return authenticated_write(data) if @authenticated
@@ -432,7 +463,7 @@ module SymmetricEncryption
         bytes.bytesize
       end
     else
-      def write(data)
+      def write_object(data)
         raise(IOError, "closed stream") if closed?
         return unless data
         return authenticated_write(data) if @authenticated
@@ -444,17 +475,7 @@ module SymmetricEncryption
         bytes.bytesize
       end
     end
-
-    # Write to the IO Stream as encrypted data.
-    #
-    # Returns [SymmetricEncryption::Writer] self
-    #
-    # Example:
-    #   file << "Hello.\n" << 'This is Jack'
-    def <<(data)
-      write(data)
-      self
-    end
+    private :write_object
 
     # Flush the output stream.
     # Does not flush internal buffers since encryption requires all data to
